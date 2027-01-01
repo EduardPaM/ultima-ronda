@@ -77,6 +77,8 @@ async function openRoom(how, c) { // how: crear, seguir, entrar o mesa
     if (how === 'crear' || how === 'seguir') net = await O.host(lobbyRoom, { key: myKey(), name: n, alc: ui.alc }, hooks, old);
     else { if (how === 'mesa') { TV = true; document.body.classList.add('tv'); } net = await O.guest(lobbyRoom, c, how === 'mesa' ? 'tv' : myKey(), hooks); ui.espera = setTimeout(() => { if (ui.menu === 'busca') hooks.fail('sala'); }, 14000); if (how === 'entrar') net.join(n, ui.alc); }
     ui.code = net.code; send = net.send; joinAs = net.join;
+    if (how === 'crear') ui.sheet = 'invitar'; // quien crea la sala ve primero el código
+    if (V) render();
   } catch (e) { hooks.fail(e && e.code === 'sin_servicio' ? 'red' : e && e.code === 'not_permitted' ? 'cuenta' : 'sala'); }
 }
 
@@ -211,15 +213,19 @@ function lobby() {
   }
   if (V.hot) return bar() + nye() + `<div class="opt"><span>¿Cómo van a jugar?</span><div class="seg"><button aria-pressed="false" ${T('ui:multi')}>Cada quien con su teléfono</button><button type="button" aria-pressed="true">Un solo teléfono</button></div></div><h2>¿Quiénes juegan?</h2><form class="two" style="grid-template-columns:1fr auto" data-form="add"><input class="field" id="add" name="name" maxlength="14" placeholder="Nombre" aria-label="Nombre" autocomplete="off" autocapitalize="words"><button class="btn brass" style="width:auto">Agregar</button></form>
     ${V.players.length ? people() : `<p class="soft">Agrega a todos. El celular pasará de mano en mano y avisará a quién le toca.</p>`}<h2>Elige un juego</h2>${menu()}<p class="soft">Solo para mayores de edad. Quien bebe no maneja.</p>`;
-  return bar() + nye() + (ui.code ? `<div class="sala"><span>Sala</span><b>${ui.code}</b>${ui.sinCuenta ? `<button class="mini inv" ${T('ui:sheet', 'invitar')}>Invitar</button>` : '<span class="soft">Que los demás abran esta página y la elijan</span>'}</div>` : '') + `<h2>${V.boss ? 'Elige un juego' : hostName() + ' elige el juego'}</h2>${menu()}<h3>En la mesa</h3>${people()}`;
+  return bar() + nye() + (ui.code ? `<div class="sala"><span>Sala</span><b>${ui.code}</b>${ui.sinCuenta ? `<button class="mini inv" ${T('ui:sheet', 'invitar')}>Invitar</button>` : `<button class="mini inv" ${T('ui:sheet', 'invitar')}>Ver</button>`}</div>` : '') + `<h2>${V.boss ? 'Elige un juego' : hostName() + ' elige el juego'}</h2>${menu()}<h3>En la mesa</h3>${people()}`;
 }
 
 function sheet() {
   const k = ui.sheet; if (!k || !V) return '';
   let h = '';
-  if (k === 'invitar') h = `<h2>Invita a tu mesa</h2><div class="qrbig">${qr()}</div><div class="sala"><span>Código</span><b>${ui.code}</b></div><p class="soft">Quien abra el enlace o escanee entra directo. No necesita cuenta.</p>${net && net.via ? `<p class="soft">Conexión: ${net.via().filter(Boolean).length} de ${net.via().length} servicios. Con uno basta.</p>` : ''}${btn('Compartir el enlace', 'ui:compartir', undefined, 'brass')}${btn('Cerrar', 'ui:sheet', null, 'ghost')}`;
-  else if (k === 'salir') h = `<h2>¿Terminar este juego?</h2><p>Los tragos y puntos se quedan. Vuelven todos al menú.</p>${btn('Terminar y volver al menú', 'room:menu', undefined, 'red')}${btn('Ver jugadores y expulsar', 'ui:sheet', 'sala', 'ghost')}${btn('Seguir jugando', 'ui:sheet', null, 'ghost')}`;
-  else if (k === 'sala') h = `<h2>La sala</h2>${V.boss ? `${seg('Cantidad de tragos', tog(!V.cfg.suave, 'Normal', 'room:cfg', { suave: false }) + tog(V.cfg.suave, 'Suave, la mitad', 'room:cfg', { suave: true }))}${people(true)}${btn('Poner puntos y tragos en cero', 'room:reset', undefined, 'ghost')}` : people()}${!V.hot && !TV ? seg('Lo mío es', tog(P(V.me).alc, 'Con alcohol', 'me', { alc: true }) + tog(!P(V.me).alc, 'Sin alcohol', 'me', { alc: false })) : ''}${seg('Gráficos de la ruleta', ['auto', 'alto', 'bajo'].map(x => tog((store.get('ur-graf') || 'auto') === x, x[0].toUpperCase() + x.slice(1), 'ui:graf', x)).join(''))}${btn('Cerrar', 'ui:sheet', null, 'ghost')}`;
+  if (k === 'invitar') {
+    const o = V.players.filter(p => p.on && p.id !== V.me);
+    h = `<div class="invi"><p>Código de la sala</p><b class="codigo">${each([...ui.code], c => `<i>${c}</i>`)}</b>${ui.sinCuenta ? `<div class="qrbig">${qr()}</div><p class="soft">Que escaneen el QR, abran tu enlace o escriban el código en ${esc(location.host + location.pathname)}</p>${btn('Compartir el enlace', 'ui:compartir', undefined, 'brass')}` : '<p class="soft">Que los demás abran esta misma página y elijan tu sala en la lista.</p>'}
+      <div class="entraron"><p>${o.length ? un(o.length, 'persona ya entró', 'personas ya entraron') : 'Esperando a que entren'}</p><div>${each(o, p => `<span>${Art.avatar(p)}${esc(p.name)}</span>`)}</div></div>
+      ${btn(V.game ? 'Cerrar' : 'Elegir juego', 'ui:sheet', null, o.length ? '' : 'ghost')}${net && net.via ? `<p class="soft c">Conexión: ${net.via().filter(Boolean).length} de ${net.via().length} servicios. Con uno basta.</p>` : ''}</div>`;
+  } else if (k === 'salir') h = `<h2>¿Terminar este juego?</h2><p>Los tragos y puntos se quedan. Vuelven todos al menú.</p>${btn('Terminar y volver al menú', 'room:menu', undefined, 'red')}${btn('Ver jugadores y expulsar', 'ui:sheet', 'sala', 'ghost')}${btn('Seguir jugando', 'ui:sheet', null, 'ghost')}`;
+  else if (k === 'sala') h = `<h2>La sala</h2>${ui.code ? `<div class="sala"><span>Código</span><b>${ui.code}</b><button class="mini inv" ${T('ui:sheet', 'invitar')}>Invitar</button></div>` : ''}${V.boss ? `${seg('Cantidad de tragos', tog(!V.cfg.suave, 'Normal', 'room:cfg', { suave: false }) + tog(V.cfg.suave, 'Suave, la mitad', 'room:cfg', { suave: true }))}${people(true)}${btn('Poner puntos y tragos en cero', 'room:reset', undefined, 'ghost')}` : people()}${!V.hot && !TV ? seg('Lo mío es', tog(P(V.me).alc, 'Con alcohol', 'me', { alc: true }) + tog(!P(V.me).alc, 'Sin alcohol', 'me', { alc: false })) : ''}${seg('Gráficos de la ruleta', ['auto', 'alto', 'bajo'].map(x => tog((store.get('ur-graf') || 'auto') === x, x[0].toUpperCase() + x.slice(1), 'ui:graf', x)).join(''))}${btn('Cerrar', 'ui:sheet', null, 'ghost')}`;
   else if (k === 'manual') h = Manual.html(ui.manK, ui.manI || 0, T, btn) + btn('Cerrar', 'ui:manoff', undefined, '');
   else {
     const G = GAMES[k], o = V.opt, n = V.players.filter(p => p.on).length; let op = '';
