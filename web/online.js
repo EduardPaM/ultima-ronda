@@ -45,29 +45,35 @@ export async function host(room, me, hooks, saved) {
   nr.onPeers(ch => { ch.left.forEach(p => { const o = owner.get(p.peer); owner.delete(p.peer); if (o && o.k !== 'tv' && ![...owner.values()].some(x => x.k === o.k)) R.leave(o.k); }); ch.joined.forEach(read); ch.updated.forEach(read); step(); }, () => { dead = true; hooks.fail('fin'); });
   nr.onConnection(ok => hooks.link(ok));
   function step() {
+    if (dead) return;
     const now = Date.now(); R.tick(now); const st = R.stamp(); if (st !== last) { last = st; dirty = true; mine(); }
     const late = [...owner.values()].some(o => o.got < s); // alguien se perdió un trozo
     if ((dirty && now - sentAt > 130) || (late && now - sentAt > 1100)) push();
     if (now - savedAt > 2000) { savedAt = now; info(); hooks.save({ c, hs, n: s, seen, s: R.save(), at: now }); }
   }
   const iv = setInterval(step, 100); step();
-  return { code: c, via: nr.via, send: (t, d) => { R.msg(me.key, t, d || {}, Date.now()); step(); }, join: (name, alc) => { me.name = name; R.join(me.key, name, alc); step(); }, close: async () => { dead = true; clearInterval(iv); hooks.save(null); await room.presence({ sala: null }).catch(() => {}); await nr.leave().catch(() => {}); } };
+  return { code: c, dueno: true, via: nr.via, send: (t, d) => { R.msg(me.key, t, d || {}, Date.now()); step(); }, join: (name, alc) => { me.name = name; R.join(me.key, name, alc); step(); }, close: async () => { // elimina la sala: avisa varias veces por si algún mensaje se pierde
+    dead = true; clearInterval(iv); hooks.save(null); room.presence({ sala: null }).catch(() => {});
+    for (let i = 0; i < 4; i++) { nr.presence({ host: null, fin: 1 }).catch(() => {}); nr.emit(TOPIC, { fin: 1, h: hs }).catch(() => {}); await new Promise(r => setTimeout(r, 200)); }
+    await nr.leave().catch(() => {});
+  } };
 }
 
 // ---------- quien entra ----------
 export async function guest(room, c, key, hooks) {
-  const nr = await room.join(c); let n = Date.now() % 1e9 * 1000, out = [], got = 0, hs = null, parts = {}, gone = 0;
+  const nr = await room.join(c); let n = Date.now() % 1e9 * 1000, out = [], got = 0, hs = null, parts = {}, gone = 0, boss = null, over = false;
   const tell = () => nr.presence({ k: key, out, got }).catch(() => {});
   nr.on(TOPIC, m => {
-    const d = m.data; if (!d || typeof d.d !== 'string' || typeof d.s !== 'number' || !(d.n > 0 && d.n < 60)) return; const src = nr.peers().find(p => p.peer === m.peer); if (!src || !src.presence.host) return;
+    const d = m.data; if (d && d.fin && m.peer === boss) return closed(); if (!d || typeof d.d !== 'string' || typeof d.s !== 'number' || !(d.n > 0 && d.n < 60)) return; const src = nr.peers().find(p => p.peer === m.peer); if (!src || !src.presence.host) return;
     if (d.h !== hs) { hs = d.h; got = 0; parts = {}; } if (d.s <= got) return; const p = parts[d.s] || (parts[d.s] = []); p[d.i] = d.d;
     if (Object.keys(p).length < d.n) return;
     let x; try { x = JSON.parse(swap(p.join(''))); } catch (e) { delete parts[d.s]; return; } got = d.s; for (const k in parts) if (+k <= got) delete parts[k]; tell();
     let v = x.base; if (key !== 'tv') { const q = x.priv[key]; if (!q) return; v = patch(x.base, q.t); v.g = q.off ? null : q.g ? patch(x.base.g || {}, q.g) : x.base.g; }
     hooks.view(v);
   }, () => hooks.fail('fin'));
-  const look = () => { const h = nr.peers().some(p => p.presence && p.presence.host); if (h) { gone = 0; hooks.link(true); } else if (!gone) gone = Date.now(); else if (Date.now() - gone > 4000) hooks.link(false); };
+  function closed() { if (over) return; over = true; clearInterval(iv); hooks.fail('cerrada'); nr.leave().catch(() => {}); }
+  const look = () => { if (over) return; const b = nr.peers().find(p => p.presence && p.presence.host), h = !!b; if (b) boss = b.peer; else if (nr.peers().some(p => p.peer === boss && p.presence && p.presence.fin)) return closed(); if (h) { gone = 0; hooks.link(true); } else if (!gone) gone = Date.now(); else if (Date.now() - gone > 4000) hooks.link(false); };
   nr.onPeers(look, () => hooks.fail('fin')); const iv = setInterval(look, 1000); await tell();
   const send = (t, d) => { out = [...out.slice(-7), [++n, t, d || {}]]; while (JSON.stringify(out).length > 3000 && out.length > 1) out.shift(); tell(); };
-  return { code: c, send, join: (name, alc) => send('join', { name, alc }), close: async () => { clearInterval(iv); await nr.leave().catch(() => {}); } };
+  return { code: c, send, join: (name, alc) => send('join', { name, alc }), close: async () => { over = true; clearInterval(iv); send('bye'); await new Promise(r => setTimeout(r, 350)); await nr.leave().catch(() => {}); } };
 }
