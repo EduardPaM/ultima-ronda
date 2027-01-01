@@ -51,7 +51,7 @@ export async function host(room, me, hooks, saved) {
     if (now - savedAt > 2000) { savedAt = now; info(); hooks.save({ c, hs, n: s, seen, s: R.save(), at: now }); }
   }
   const iv = setInterval(step, 100); step();
-  return { code: c, send: (t, d) => { R.msg(me.key, t, d || {}, Date.now()); step(); }, join: (name, alc) => { me.name = name; R.join(me.key, name, alc); step(); }, close: async () => { dead = true; clearInterval(iv); hooks.save(null); await room.presence({ sala: null }).catch(() => {}); await nr.leave().catch(() => {}); } };
+  return { code: c, via: nr.via, send: (t, d) => { R.msg(me.key, t, d || {}, Date.now()); step(); }, join: (name, alc) => { me.name = name; R.join(me.key, name, alc); step(); }, close: async () => { dead = true; clearInterval(iv); hooks.save(null); await room.presence({ sala: null }).catch(() => {}); await nr.leave().catch(() => {}); } };
 }
 
 // ---------- quien entra ----------
