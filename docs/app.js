@@ -43,7 +43,8 @@ if (LAN) {
 else { ui.menu = 'como'; send = () => {}; joinAs = () => {}; if (['linea', 'crear'].includes(store.ses('ur-modo'))) { ui.auto = store.ses('ur-modo') === 'crear'; store.ses('ur-modo', ''); queueMicrotask(goOnline); } else if (/^#sala=[a-z]{4,8}$/.test(location.hash)) queueMicrotask(goOnline); }
 
 function startSolo() {
-  ui.menu = null; const R = Engine.Room(); R.setHot(true); let last = '', n = 0, seat = null;
+  ui.menu = null; if (ui.solo) return render(); ui.solo = true; // volver desde la portada no borra el grupo
+  const R = Engine.Room(); R.setHot(true); let last = '', n = 0, seat = null;
   const push = () => { const a = R.actor(); if (a && R.keyOf(a)) seat = R.keyOf(a); if (!seat || !R._S.players.some(p => p.key === seat)) seat = R._S.players[0] ? R._S.players[0].key : null; take(JSON.parse(JSON.stringify(R.view(seat, Date.now())))); };
   const keep = () => store.set('ur-grupo', JSON.stringify(R._S.players.map(p => p.name)));
   const step = () => { R.tick(Date.now()); const s = R.stamp(); if (s !== last) { last = s; push(); } };
@@ -60,9 +61,10 @@ const SAVE = 'ur-sala', hooks = {
   fail: w => { ui.menu = 'falla'; ui.falla = w; render(); }, save: d => { try { d ? localStorage.setItem(SAVE, JSON.stringify(d)) : localStorage.removeItem(SAVE); } catch (e) {} }
 };
 const myKey = () => { let k = store.get('ur-clave'); if (!k) { k = Array.from(crypto.getRandomValues(new Uint8Array(9)), b => b.toString(16).padStart(2, '0')).join(''); store.set('ur-clave', k); } return k; };
+const cleanUrl = () => { try { history.replaceState(history.state, '', location.pathname + location.search); } catch (e) {} };
 const inviteUrl = () => location.origin + location.pathname + '#sala=' + ui.code;
 const hashRoom = () => (/^#sala=([a-z]{4,8})$/.exec(location.hash) || [])[1] || null;
-addEventListener('hashchange', () => { if (hashRoom() && !net) { ui.cod = hashRoom(); goOnline(); } });
+addEventListener('hashchange', () => { if (Back.skipHash) { Back.skipHash = false; return; } if (hashRoom() && !net) { ui.cod = hashRoom(); goOnline(); } });
 async function goOnline() {
   ui.menu = 'busca'; render(); O = O || await import('./online.js'); lobbyRoom = lobbyRoom || await O.connect(); if (ui.menu !== 'busca') return;
   if (!lobbyRoom) { ui.menu = 'falla'; ui.falla = 'cuenta'; return render(); }
@@ -72,11 +74,11 @@ async function goOnline() {
 }
 // sale de la sala (o la elimina, si este teléfono la creó) y deja la página limpia
 async function quit(next) {
-  const n = net; if (!n || ui.yendo) return; ui.yendo = true; ui.menu = 'busca'; render(); await n.close(); try { history.replaceState(null, '', location.pathname + location.search); } catch (e) {} store.ses('ur-modo', next); location.reload();
+  const n = net; if (!n || ui.yendo) return; ui.yendo = true; ui.menu = 'busca'; render(); await n.close(); cleanUrl(); store.ses('ur-modo', next); location.reload();
 }
 async function openRoom(how, c) { // how: crear, seguir, entrar o mesa
   const n = ($('name') ? $('name').value : ui.name).trim().slice(0, 14); if (how !== 'mesa' && !n) { toast('Escribe tu nombre primero'); return $('name') && $('name').focus(); }
-  if (n) { ui.name = n; store.set('ur-nombre', n); } const old = how === 'seguir' ? ui.vieja : null; ui.menu = 'busca'; render();
+  V = prev = null; lastEv = -1; if (n) { ui.name = n; store.set('ur-nombre', n); } const old = how === 'seguir' ? ui.vieja : null; ui.menu = 'busca'; render();
   try {
     if (how === 'crear' || how === 'seguir') net = await O.host(lobbyRoom, { key: myKey(), name: n, alc: ui.alc }, hooks, old);
     else { if (how === 'mesa') { TV = true; document.body.classList.add('tv'); } net = await O.guest(lobbyRoom, c, how === 'mesa' ? 'tv' : myKey(), hooks); ui.espera = setTimeout(() => { if (ui.menu === 'busca') hooks.fail('sala'); }, 14000); if (how === 'entrar') net.join(n, ui.alc); }
@@ -229,6 +231,7 @@ function sheet() {
       <div class="entraron"><p>${o.length ? un(o.length, 'persona ya entró', 'personas ya entraron') : 'Esperando a que entren'}</p><div>${each(o, p => `<span>${Art.avatar(p)}${esc(p.name)}</span>`)}</div></div>
       ${btn(V.game ? 'Cerrar' : 'Elegir juego', 'ui:sheet', null, o.length ? '' : 'ghost')}${net && net.dueno ? `<button class="mini" ${T('ui:sheet', 'eliminar')}>Eliminar la sala o cambiar el código</button>` : ''}${net && net.via ? `<p class="soft c">Conexión: ${net.via().filter(Boolean).length} de ${net.via().length} servicios. Con uno basta.</p>` : ''}</div>`;
   } else if (k === 'salir') h = `<h2>¿Terminar este juego?</h2><p>Los tragos y puntos se quedan. Vuelven todos al menú.</p>${btn('Terminar y volver al menú', 'room:menu', undefined, 'red')}${btn('Ver jugadores y expulsar', 'ui:sheet', 'sala', 'ghost')}${btn('Seguir jugando', 'ui:sheet', null, 'ghost')}`;
+  else if (k === 'irse') h = `<h2>¿Salir de la sala ${ui.code.toUpperCase()}?</h2><p>La partida sigue sin ti. Puedes volver a entrar con el mismo código.</p>${btn('Salir de la sala', 'ui:irse', undefined, 'red')}${btn('Quedarme', 'ui:sheet', null)}`;
   else if (k === 'eliminar') h = `<h2>¿Eliminar la sala ${ui.code.toUpperCase()}?</h2><p>Salen todos y se borran los puntos y los tragos. El código deja de servir.</p>${btn('Eliminar y crear otra', 'ui:cerrar', 'crear', 'red')}${btn('Solo eliminarla', 'ui:cerrar', 'linea', 'ghost')}${btn('Cancelar', 'ui:sheet', null)}`;
   else if (k === 'sala') h = `<h2>La sala</h2>${ui.code ? `<div class="sala"><span>Código</span><b>${ui.code}</b><button class="mini inv" ${T('ui:sheet', 'invitar')}>Invitar</button></div>` : ''}${V.boss ? `${seg('Cantidad de tragos', tog(!V.cfg.suave, 'Normal', 'room:cfg', { suave: false }) + tog(V.cfg.suave, 'Suave, la mitad', 'room:cfg', { suave: true }))}${people(true)}${btn('Poner puntos y tragos en cero', 'room:reset', undefined, 'ghost')}` : people()}${!V.hot && !TV ? seg('Lo mío es', tog(P(V.me).alc, 'Con alcohol', 'me', { alc: true }) + tog(!P(V.me).alc, 'Sin alcohol', 'me', { alc: false })) : ''}${net ? net.dueno ? btn('Eliminar la sala', 'ui:sheet', 'eliminar', 'ghost') : btn('Salir de la sala', 'ui:irse', undefined, 'ghost') : ''}${seg('Gráficos de la ruleta', ['auto', 'alto', 'bajo'].map(x => tog((store.get('ur-graf') || 'auto') === x, x[0].toUpperCase() + x.slice(1), 'ui:graf', x)).join(''))}${btn('Cerrar', 'ui:sheet', null, 'ghost')}`;
   else if (k === 'manual') h = Manual.html(ui.manK, ui.manI || 0, T, btn) + btn('Cerrar', 'ui:manoff', undefined, '');
@@ -422,14 +425,14 @@ function render() {
 const UI = {
   manual(d) { ui.backTo = ui.sheet === 'manual' ? ui.backTo : ui.sheet; ui.manK = d; ui.manI = 0; ui.sheet = 'manual'; }, man(d) { ui.manI = d; Sound.play('flip'); }, manoff() { ui.sheet = ui.backTo || null; ui.backTo = null; },
   solo() { location.href = './?solo'; }, multi() { if (HOST) location.href = './'; else { store.ses('ur-modo', 'linea'); location.reload(); } },
-  linea() { goOnline(); }, uno() { if (net) { store.ses('ur-modo', 'solo'); return location.reload(); } store.ses('ur-modo', ''); startSolo(); }, volver() { ui.menu = 'como'; }, cerrar(n) { quit(n); }, irse() { quit('linea'); }, olvida() { hooks.save(null); ui.vieja = null; }, otra() { if (ui.falla === 'cerrada') try { history.replaceState(null, '', location.pathname + location.search); } catch (e) {} if (net || ui.falla === 'fin' || ui.falla === 'cuenta') { store.ses('ur-modo', 'linea'); return location.reload(); } goOnline(); },
+  linea() { goOnline(); }, uno() { if (net) { store.ses('ur-modo', 'solo'); return location.reload(); } store.ses('ur-modo', ''); startSolo(); }, volver() { ui.menu = 'como'; }, cerrar(n) { quit(n); }, irse() { quit('linea'); }, olvida() { hooks.save(null); ui.vieja = null; }, otra() { if (ui.falla === 'cerrada') cleanUrl(); if (net || ui.falla === 'fin' || ui.falla === 'cuenta') { store.ses('ur-modo', 'linea'); return location.reload(); } goOnline(); },
   concod(h) { const c = ($('cod').value || '').toLowerCase().replace(/[^a-z]/g, ''); if (c.length < 4) { toast('Escribe el código de la sala'); return $('cod').focus(); } ui.cod = c; openRoom(h, c); },
   compartir() { const u = inviteUrl(), m = { title: 'Última Ronda', text: 'Entra a la sala ' + ui.code.toUpperCase(), url: u }; if (navigator.share) navigator.share(m).catch(() => {}); else if (navigator.clipboard) navigator.clipboard.writeText(u).then(() => toast('Enlace copiado')).catch(() => toast(u, '', 12000)); else toast(u, '', 12000); },
   instalar() { const p = APP.can; if (!p) return; APP.can = null; p.prompt(); },
   crear() { openRoom('crear'); }, seguir() { openRoom('seguir'); }, entrar(c) { openRoom('entrar', c); }, mesa(c) { openRoom('mesa', c); },
   kick(d) { ui.kick = d; clearTimeout(ui.kt); ui.kt = setTimeout(() => { ui.kick = null; if (V) render(); }, 4000); }, delw(i) { ui.words.splice(i, 1); sendWords(); }, delall() { ui.words = []; sendWords(); }, col(d) { ui.col = d; },
   card(d) { const c = V.g.hand && V.g.hand.find(x => x.i === d), i = c && Engine.CARTAS[c.v]; if (ui.card === d && c && c.ok && c.c !== 'n' && !(i && i.target)) { ui.card = null; Sound.play('pass'); return send('play', { i: d }); } ui.card = ui.card === d ? null : d; ui.sel = ui.col = null; },
-  sheet(d) { ui.sheet = d; if (d === 'charadas' && V.boss && ui.words.length >= WMIN && !V.opt.charadas.nprop) sendWords(); }, sound() { Sound.toggle(); }, alc(d) { ui.alc = d; store.set('ur-alc', d ? '1' : '0'); },
+  sheet(d) { if (!d) ui.pila = []; else if (ui.sheet && ui.sheet !== d) (ui.pila = ui.pila || []).push(ui.sheet); ui.sheet = d; if (d === 'charadas' && V.boss && ui.words.length >= WMIN && !V.opt.charadas.nprop) sendWords(); }, sound() { Sound.toggle(); }, alc(d) { ui.alc = d; store.set('ur-alc', d ? '1' : '0'); },
   qr() { ui.qr = ((ui.qr || 0) + 1) % info.urls.length; }, sel(d) { ui.sel = ui.sel === d ? null : d; ui.j = null; }, item(d) { ui.item = ui.item === d ? null : d; ui.sel = ui.j = null; }, j(d) { ui.j = d; },
   peek() { Sound.play('flip'); ui.reveal = !ui.reveal; ui.peeked = true; }, graf(d) { store.set('ur-graf', d); if (scene || sceneWait) location.reload(); }, uncover() { ui.seen = ui.cover; ui.cover = null; ui.reveal = ui.peeked = false; }
 };
@@ -457,6 +460,44 @@ document.addEventListener('keydown', e => { if (e.key === 'Escape' && ui.sheet) 
 // Que la pantalla no se apague (los navegadores solo lo permiten en localhost o https: la mesa y el modo de un celular)
 const awake = () => { if (!document.hidden && navigator.wakeLock) navigator.wakeLock.request('screen').catch(() => {}); };
 document.addEventListener('visibilitychange', awake); awake();
+
+// ---------- botón de regresar ----------
+// Cada toque guarda un paso en el historial (hasta 5); regresar gasta uno y cierra lo último que se abrió.
+const Back = {
+  on: WEB || HOST, skipHash: false, mute: false, armed: 0, d: 0,
+  step() { // true si había algo a donde regresar dentro de la app
+    if (ui.yendo) return true;
+    if (!$('midnight').hidden) { const b = $('midnight').querySelector('.btn'); if (b) b.click(); return true; }
+    const dr = $('drink').querySelector('.btn'); if (dr) { dr.click(); return true; }
+    if (ui.sheet === 'manual') { UI.manoff(); render(); return true; }
+    if (ui.sheet) { ui.sheet = (ui.pila || []).pop() || null; render(); return true; }
+    if (ui.menu) {
+      if (ui.menu === 'como') return false;
+      if (net) { store.ses('ur-modo', 'linea'); cleanUrl(); location.reload(); return true; } // sala cerrada o caída: a la lista de salas
+      cleanUrl(); ui.cod = null; ui.menu = 'como'; render(); return true;
+    }
+    if (!V) return false;
+    if (ui.card || ui.item !== null && ui.item !== undefined || ui.sel) { ui.card = ui.col = ui.item = ui.sel = ui.j = null; render(); return true; }
+    if (net && (!connected || !V.me) && !TV) { ui.sheet = 'irse'; render(); return true; }
+    if (V.game && V.boss) { ui.sheet = 'salir'; render(); return true; }
+    if (net) { ui.sheet = net.dueno ? 'eliminar' : 'irse'; render(); return true; }
+    if (V.hot) { if (HOST) location.href = './'; else { ui.menu = 'como'; render(); } return true; }
+    return false;
+  },
+  grow() { if (Back.on && Back.d < 5 && !Back.mute) { Back.d++; try { history.pushState({ ur: 1, d: Back.d }, ''); } catch (e) { Back.on = false; } } }
+};
+if (Back.on) {
+  const s = history.state; Back.d = s && s.ur ? s.d : 0; if (!s || !s.ur) try { history.replaceState({ ur: 1, d: 0 }, ''); } catch (e) { Back.on = false; }
+  document.addEventListener('click', () => Back.grow());
+  addEventListener('popstate', e => {
+    const st = e.state; if (!st || !st.ur) { Back.d = 0; try { history.replaceState({ ur: 1, d: 0 }, ''); } catch (x) {} return; } // enlace nuevo pegado en la barra
+    const was = Back.d; Back.d = st.d; if (Back.mute) { Back.mute = false; return; } if (st.d > was) return;
+    if (location.href !== Back.href) { Back.skipHash = location.hash !== new URL(Back.href).hash; try { history.replaceState(st, '', Back.href); } catch (x) {} }
+    if (Back.step()) { if (Back.d === 0) Back.grow(); }
+    else { toast('Regresa otra vez para salir'); if (Back.d > 0) { Back.mute = true; history.go(-Back.d); } } // queda en la base: el siguiente sí sale
+  });
+  const keep = () => { Back.href = location.href; }; keep(); for (const k of ['pushState', 'replaceState']) { const f = history[k].bind(history); history[k] = (...a) => { f(...a); keep(); }; } addEventListener('hashchange', keep);
+}
 
 // ---------- relojes ----------
 let lastSec = 0, nextTick = 0;
