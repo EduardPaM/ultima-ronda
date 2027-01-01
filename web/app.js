@@ -49,7 +49,7 @@ function startSolo() {
   const keep = () => store.set('ur-grupo', JSON.stringify(R._S.players.map(p => p.name)));
   const step = () => { R.tick(Date.now()); const s = R.stamp(); if (s !== last) { last = s; push(); } };
   send = (t, d) => { R.msg(seat, t, d, Date.now()); if (t === 'room:kick') keep(); step(); };
-  joinAs = (name, alc) => { R.join('k' + ++n, name, alc); keep(); step(); };
+  joinAs = (name, alc) => { const id = R.join('k' + ++n, name, alc), l = id && soloLooks()[name.trim()]; if (l) R.msg('k' + n, 'look', { look: l }, Date.now()); keep(); step(); };
   setInterval(step, 100);
   queueMicrotask(() => { let g = []; try { g = JSON.parse(store.get('ur-grupo') || '[]'); } catch (e) {} if (g.length) g.forEach(x => joinAs(String(x), true)); else push(); });
 }
@@ -88,6 +88,41 @@ async function openRoom(how, c) { // how: crear, seguir, entrar o mesa
   } catch (e) { hooks.fail(e && e.code === 'sin_servicio' ? 'red' : e && e.code === 'not_permitted' ? 'cuenta' : 'sala'); }
 }
 
+// ---------- vestidor ----------
+const faces = new Map(); let faceQ = [], faceOn = false, faceBad = false, W3 = null;
+const ward = () => W3 || (W3 = import('./wardrobe.js'));
+function face(a, view = 'busto', size = 48) { // retrato ya hecho, o null mientras se dibuja
+  const k = Looks.str(a) + view; if (faces.has(k)) return faces.get(k); if (!faceBad && !faceQ.some(q => q.k === k)) { faceQ.push({ k, a: a.slice(), view, size }); faceGo(); } return null;
+}
+async function faceGo() {
+  if (faceOn) return; faceOn = true; let t = performance.now();
+  try { const w = await ward(); while (faceQ.length) { const q = faceQ.shift(); if (!faces.has(q.k)) faces.set(q.k, await w.portrait(q.a, q.size, q.view)); if (faces.size > 400) faces.delete(faces.keys().next().value); if (performance.now() - t > 140) { render(); t = performance.now(); } await new Promise(r => setTimeout(r)); } } catch (e) { console.warn('Sin retratos:', e); faceBad = true; faceQ = []; }
+  faceOn = false; render();
+}
+const plain = Art.avatar; Art.avatar = p => { if (Looks.isBase(p) || p.look === Looks.str(Looks.base(p.c))) return plain(p); const u = face(Looks.parse(p.look)); return u ? `<img src="${u}" class="av" alt="" draggable="false">` : plain(p); };
+ui.look = Looks.parse(store.get('ur-look')) ? store.get('ur-look') : null;
+const soloLooks = () => { try { return JSON.parse(store.get('ur-looks') || '{}') || {}; } catch (e) { return {}; } };
+let vest = null, lookSent = 0;
+function syncLook() { // si el motor no tiene mi aspecto (recién entré o se reinició), se lo mando
+  if (!V || V.hot || !V.me || V.me === 'tv' || !ui.look || P(V.me).look === ui.look || Date.now() - lookSent < 1500) return; lookSent = Date.now(); send('look', { look: ui.look });
+}
+function vestTick() { // enciende la vista previa al abrir y guarda al cerrar
+  const open = ui.sheet === 'vestidor' && !ui.menu, c = $('maniqui');
+  if (open && c && !vest) { const v = vest = { stop: null, dead: false }; ward().then(w => w.preview(c, () => ui.vl, () => Looks.PARTS[ui.vtab].k === 'capa')).then(f => { if (v.dead) return f(); v.stop = f; const e = document.querySelector('.maniqui'); if (e) e.classList.add('ya'); ui.vya = true; }).catch(e => { console.warn(e); faceBad = true; render(); }); }
+  else if (!open && vest) {
+    vest.dead = true; if (vest.stop) vest.stop(); vest = null; ui.vya = false; faceQ = faceQ.filter(q => q.view === 'busto' && V && V.players.some(p => p.look && q.k.startsWith(p.look))); const k = Looks.str(ui.vl); if (!V) return;
+    if (V.hot) { const m = soloLooks(); m[P(ui.vp).name] = k; store.set('ur-looks', JSON.stringify(m)); send('look', { pid: ui.vp, look: k }); } else { ui.look = k; store.set('ur-look', k); lookSent = Date.now(); send('look', { look: k }); }
+  }
+}
+function vestUI() {
+  const L = Looks.PARTS, a = ui.vl, t = ui.vtab, p = L[t], sw = (i, big) => `<div class="tonos ${big ? 'big' : ''}">${each(L[i].h.map((h, v) => [h, v]), ([h, v]) => `<button aria-label="${v ? 'Color ' + v : 'Original'}" aria-pressed="${a[i] === v}" ${h ? `style="background:${h}"` : 'class="orig"'} ${T('ui:vset', [i, v])}></button>`)}</div>`, calvo = t === 4 && ![0, 3, 4, 6].includes(a[0]);
+  const view = p.k === 'capa' ? 'espalda' : p.k === 'ropa' ? 'cuerpo' : 'busto';
+  return `<div class="vest"><div class="maniqui ${ui.vya ? 'ya' : ''}"><canvas id="maniqui" width="150" height="190" aria-label="Tu personaje, arrastra para girarlo"></canvas><span class="abre">${faceBad ? 'Este teléfono no pudo abrir el vestidor' : 'Abriendo el vestidor'}</span><b>${nm(ui.vp)}</b><button class="mini" ${T('ui:vazar')}>Al azar</button></div>
+    <div class="pest" role="tablist">${each(L.map((x, i) => [x, i]).filter(x => x[0].n), ([x, i]) => `<button role="tab" aria-selected="${t === i}" ${T('ui:vtab', i)}>${x.n}</button>`)}</div>
+    <div class="percha">${p.o ? `<div class="ropas">${each(p.o.map((n, v) => [n, v]), ([n, v]) => { const b = a.slice(); b[t] = v; const u = face(b, view, 64); return `<button aria-pressed="${a[t] === v}" ${T('ui:vset', [t, v])}>${u ? `<img src="${u}" alt="">` : '<i class="hueco"></i>'}<span>${n}</span></button>`; })}</div>${p.c && a[t] ? `<p class="soft">Color</p>${sw(p.c)}` : p.c && p.k === 'ropa' ? `<p class="soft">Color</p>${sw(p.c)}` : ''}` : sw(t, true) + (calvo ? '<p class="soft">Este personaje no tiene pelo a la vista.</p>' : '')}</div>
+    ${btn('Listo', 'ui:sheet', null, 'brass')}</div>`;
+}
+
 // ---------- app instalable (solo en la versión web) ----------
 const WEB = document.documentElement.dataset.net === 'web', APP = { can: null, ios: WEB && /iPhone|iPad/.test(navigator.userAgent) && !navigator.standalone };
 if (WEB) {
@@ -112,7 +147,7 @@ function take(v) {
   if (!v.game || !v.actor) { ui.cover = null; ui.seen = v.game ? ui.seen : null; }
   if (v.game && ['charadas', 'ruleta', 'cartas'].includes(v.game) && ui.cover && v.actor !== ui.cover) ui.cover = null;
   if (v.game && prev && !prev.game) ui.sheet = null;
-  render(); fresh.forEach(happen);
+  render(); syncLook(); fresh.forEach(happen);
 }
 
 let owed = null, tab = null; // tab: tragos por anunciar juntos
@@ -209,7 +244,7 @@ function addWords(t) { let full = false; t.split(/[,;\n]+/).map(x => x.replace(/
 const wordsUI = o => { const n = ui.words.length, ok = n >= WMIN; return `<div class="opt prop"><span>Mis palabras: ${n} de ${WMAX}</span><form class="two" style="grid-template-columns:1fr auto" data-form="word"><input class="field" name="name" id="word" maxlength="200" placeholder="${n >= WMAX ? 'Lista llena' : 'Escribe una palabra'}" aria-label="Palabra nueva" autocomplete="off" ${n >= WMAX ? 'disabled' : ''}><button class="btn brass" style="width:auto" ${n >= WMAX ? 'disabled' : ''}>Agregar</button></form>${n ? `<div class="chips">${each(ui.words, (w, i) => `<button aria-label="Quitar ${esc(w)}" ${T('ui:delw', i)}>${esc(w)} <i class="eks"></i></button>`)}</div>` : ''}<p class="soft">${ok ? 'Listas. Se mezclan con los temas que elijas.' : `Agrega al menos ${WMIN} para usarlas. ${n ? `Faltan ${WMIN - n}.` : 'Puedes pegar varias separadas por comas.'}`}</p>${ok ? `<div class="two">${btn('Solo mis palabras', 'room:opt', { solo: Engine.MIAS }, 'ghost')}${btn('Borrar todas', 'ui:delall', undefined, 'ghost')}</div>` : ''}</div>`; };
 function people(kick) {
   const l = V.players.slice().sort((a, b) => b.score - a.score), can = p => V.boss && (kick || !TV) && (V.hot || (p.id !== V.me && !(TV && p.id === V.host && l.length === 1)));
-  return `<ul class="people">${each(l, p => `<li class="${p.on ? '' : 'off'}">${Art.avatar(p)}<b>${esc(p.name)}</b>${p.id === V.host && !V.hot ? '<span class="tagx host">Anfitrión</span>' : ''}${p.alc ? '' : '<span class="tagx" style="background:var(--celeste)">Sin alcohol</span>'}<span class="n">${kick ? '' : `${p.score} pts ${p.sips}${Art.shot(true)}`}${kick && !V.hot && p.id !== V.host && p.on ? `<button class="mini" ${T('room:host', { pid: p.id })}>Hacer anfitrión</button>` : ''}${can(p) ? ui.kick === p.id ? `<button class="mini red" ${T('room:kick', { pid: p.id })}>¿Seguro? Sí</button>` : `<button class="mini" aria-label="Expulsar a ${esc(p.name)}" ${T('ui:kick', p.id)}>Expulsar</button>` : ''}</span></li>`)}</ul>`;
+  return `<ul class="people">${each(l, p => `<li class="${p.on ? '' : 'off'}">${V.hot && !kick ? `<button class="viste" aria-label="Vestir a ${esc(p.name)}" ${T('ui:vest', p.id)}>${Art.avatar(p)}</button>` : Art.avatar(p)}<b>${esc(p.name)}</b>${p.id === V.host && !V.hot ? '<span class="tagx host">Anfitrión</span>' : ''}${p.alc ? '' : '<span class="tagx" style="background:var(--celeste)">Sin alcohol</span>'}<span class="n">${kick ? '' : `${p.score} pts ${p.sips}${Art.shot(true)}`}${kick && !V.hot && p.id !== V.host && p.on ? `<button class="mini" ${T('room:host', { pid: p.id })}>Hacer anfitrión</button>` : ''}${can(p) ? ui.kick === p.id ? `<button class="mini red" ${T('room:kick', { pid: p.id })}>¿Seguro? Sí</button>` : `<button class="mini" aria-label="Expulsar a ${esc(p.name)}" ${T('ui:kick', p.id)}>Expulsar</button>` : ''}</span></li>`)}</ul>`;
 }
 const menu = () => `<div class="menu">${each(Object.keys(GAMES), k => `<button ${T('ui:sheet', k)}>${Art.game(k)}<span>${GAMES[k].n}</span></button>`)}</div>`;
 function lobby() {
@@ -218,14 +253,15 @@ function lobby() {
     return bar(' ') + `<div class="lob"><div class="l"><h1>Última<br>Ronda</h1>${nye()}${menu()}</div><div class="r">${V.players.length && scene && !scene.debug ? people() : ''}<div class="qr ${ui.code && !ui.sinCuenta ? 'cod' : ''}">${ui.code && ui.sinCuenta ? `${qr()}<div><span>Escaneen para entrar. Código:</span><b>${ui.code.toUpperCase()}</b></div>` : ui.code ? `<div><span>Abran esta misma página y entren a la sala</span><b class="cod">${ui.code}</b></div>` : u.length ? `<img src="qr.png?i=${ui.qr || 0}" alt="Código QR para entrar"><div><span>${V.players.length ? 'Para entrar, en este wifi:' : 'Conéctense a este wifi y escaneen. Quien entre primero será el anfitrión.'}</span><b>${esc(u[ui.qr || 0].replace('http://', ''))}</b>${u.length > 1 ? `<button ${T('ui:qr')}><u>¿No abre? Probar otra</u></button>` : ''}</div>` : '<b>Sin red</b><span>Conecta esta computadora al wifi o a un hotspot y recarga la página.</span>'}</div></div></div>`;
   }
   if (V.hot) return bar() + nye() + `<div class="opt"><span>¿Cómo van a jugar?</span><div class="seg"><button aria-pressed="false" ${T('ui:multi')}>Cada quien con su teléfono</button><button type="button" aria-pressed="true">Un solo teléfono</button></div></div><h2>¿Quiénes juegan?</h2><form class="two" style="grid-template-columns:1fr auto" data-form="add"><input class="field" id="add" name="name" maxlength="14" placeholder="Nombre" aria-label="Nombre" autocomplete="off" autocapitalize="words"><button class="btn brass" style="width:auto">Agregar</button></form>
-    ${V.players.length ? people() : `<p class="soft">Agrega a todos. El celular pasará de mano en mano y avisará a quién le toca.</p>`}<h2>Elige un juego</h2>${menu()}<p class="soft">Solo para mayores de edad. Quien bebe no maneja.</p>`;
-  return bar() + nye() + (ui.code ? `<div class="sala"><span>Sala</span><b>${ui.code}</b>${ui.sinCuenta ? `<button class="mini inv" ${T('ui:sheet', 'invitar')}>Invitar</button>` : `<button class="mini inv" ${T('ui:sheet', 'invitar')}>Ver</button>`}</div>` : '') + `<h2>${V.boss ? 'Elige un juego' : hostName() + ' elige el juego'}</h2>${menu()}<h3>En la mesa</h3>${people()}`;
+    ${V.players.length ? people() + '<p class="soft">Toca la cara de alguien para cambiar su personaje.</p>' : `<p class="soft">Agrega a todos. El celular pasará de mano en mano y avisará a quién le toca.</p>`}<h2>Elige un juego</h2>${menu()}<p class="soft">Solo para mayores de edad. Quien bebe no maneja.</p>`;
+  return bar() + nye() + (ui.code ? `<div class="sala"><span>Sala</span><b>${ui.code}</b>${ui.sinCuenta ? `<button class="mini inv" ${T('ui:sheet', 'invitar')}>Invitar</button>` : `<button class="mini inv" ${T('ui:sheet', 'invitar')}>Ver</button>`}</div>` : '') + `<button class="yo" ${T('ui:vest')}>${Art.avatar(P(V.me))}<span><b>Tu personaje</b>Cambia su cara, piel, ropa y accesorios</span></button>` + `<h2>${V.boss ? 'Elige un juego' : hostName() + ' elige el juego'}</h2>${menu()}<h3>En la mesa</h3>${people()}`;
 }
 
 function sheet() {
   const k = ui.sheet; if (!k || !V) return '';
   let h = '';
-  if (k === 'invitar') {
+  if (k === 'vestidor') h = vestUI();
+  else if (k === 'invitar') {
     const o = V.players.filter(p => p.on && p.id !== V.me);
     h = `<div class="invi"><p>Código de la sala</p><b class="codigo">${each([...ui.code], c => `<i>${c}</i>`)}</b>${ui.sinCuenta ? `<div class="qrbig">${qr()}</div><p class="soft">Que escaneen el QR, abran tu enlace o escriban el código en ${esc(location.host + location.pathname)}</p>${btn('Compartir el enlace', 'ui:compartir', undefined, 'brass')}` : '<p class="soft">Que los demás abran esta misma página y elijan tu sala en la lista.</p>'}
       <div class="entraron"><p>${o.length ? un(o.length, 'persona ya entró', 'personas ya entraron') : 'Esperando a que entren'}</p><div>${each(o, p => `<span>${Art.avatar(p)}${esc(p.name)}</span>`)}</div></div>
@@ -233,7 +269,7 @@ function sheet() {
   } else if (k === 'salir') h = `<h2>¿Terminar este juego?</h2><p>Los tragos y puntos se quedan. Vuelven todos al menú.</p>${btn('Terminar y volver al menú', 'room:menu', undefined, 'red')}${btn('Ver jugadores y expulsar', 'ui:sheet', 'sala', 'ghost')}${btn('Seguir jugando', 'ui:sheet', null, 'ghost')}`;
   else if (k === 'irse') h = `<h2>¿Salir de la sala ${ui.code.toUpperCase()}?</h2><p>La partida sigue sin ti. Puedes volver a entrar con el mismo código.</p>${btn('Salir de la sala', 'ui:irse', undefined, 'red')}${btn('Quedarme', 'ui:sheet', null)}`;
   else if (k === 'eliminar') h = `<h2>¿Eliminar la sala ${ui.code.toUpperCase()}?</h2><p>Salen todos y se borran los puntos y los tragos. El código deja de servir.</p>${btn('Eliminar y crear otra', 'ui:cerrar', 'crear', 'red')}${btn('Solo eliminarla', 'ui:cerrar', 'linea', 'ghost')}${btn('Cancelar', 'ui:sheet', null)}`;
-  else if (k === 'sala') h = `<h2>La sala</h2>${ui.code ? `<div class="sala"><span>Código</span><b>${ui.code}</b><button class="mini inv" ${T('ui:sheet', 'invitar')}>Invitar</button></div>` : ''}${V.boss ? `${seg('Cantidad de tragos', tog(!V.cfg.suave, 'Normal', 'room:cfg', { suave: false }) + tog(V.cfg.suave, 'Suave, la mitad', 'room:cfg', { suave: true }))}${people(true)}${btn('Poner puntos y tragos en cero', 'room:reset', undefined, 'ghost')}` : people()}${!V.hot && !TV ? seg('Lo mío es', tog(P(V.me).alc, 'Con alcohol', 'me', { alc: true }) + tog(!P(V.me).alc, 'Sin alcohol', 'me', { alc: false })) : ''}${net ? net.dueno ? btn('Eliminar la sala', 'ui:sheet', 'eliminar', 'ghost') : btn('Salir de la sala', 'ui:irse', undefined, 'ghost') : ''}${seg('Gráficos de la ruleta', ['auto', 'alto', 'bajo'].map(x => tog((store.get('ur-graf') || 'auto') === x, x[0].toUpperCase() + x.slice(1), 'ui:graf', x)).join(''))}${btn('Cerrar', 'ui:sheet', null, 'ghost')}`;
+  else if (k === 'sala') h = `<h2>La sala</h2>${ui.code ? `<div class="sala"><span>Código</span><b>${ui.code}</b><button class="mini inv" ${T('ui:sheet', 'invitar')}>Invitar</button></div>` : ''}${V.boss ? `${seg('Cantidad de tragos', tog(!V.cfg.suave, 'Normal', 'room:cfg', { suave: false }) + tog(V.cfg.suave, 'Suave, la mitad', 'room:cfg', { suave: true }))}${people(true)}${btn('Poner puntos y tragos en cero', 'room:reset', undefined, 'ghost')}` : people()}${!V.hot && !TV && V.me ? btn('Cambiar mi personaje', 'ui:vest', undefined, 'ghost') : ''}${!V.hot && !TV ? seg('Lo mío es', tog(P(V.me).alc, 'Con alcohol', 'me', { alc: true }) + tog(!P(V.me).alc, 'Sin alcohol', 'me', { alc: false })) : ''}${net ? net.dueno ? btn('Eliminar la sala', 'ui:sheet', 'eliminar', 'ghost') : btn('Salir de la sala', 'ui:irse', undefined, 'ghost') : ''}${seg('Gráficos de la ruleta', ['auto', 'alto', 'bajo'].map(x => tog((store.get('ur-graf') || 'auto') === x, x[0].toUpperCase() + x.slice(1), 'ui:graf', x)).join(''))}${btn('Cerrar', 'ui:sheet', null, 'ghost')}`;
   else if (k === 'manual') h = Manual.html(ui.manK, ui.manI || 0, T, btn) + btn('Cerrar', 'ui:manoff', undefined, '');
   else {
     const G = GAMES[k], o = V.opt, n = V.players.filter(p => p.on).length; let op = '';
@@ -411,7 +447,7 @@ function render() {
   document.body.classList.toggle('live', live);
   if (play || live) $('stage').hidden = false;
   FX.ready();
-  paint($('app'), h); paint($('sheet'), sheet());
+  paint($('app'), h); paint($('sheet'), sheet()); vestTick();
   if (play) {
     if (scene) { scene.update(V.game === 'cartas' ? { ...V, g: { phase: V.g.phase === 'end' ? 'end' : 'cards', order: V.g.order, turn: V.g.turn, winner: V.g.winner, max: 0, loads: 1, key: V.g.n, st: Object.fromEntries(V.g.order.map(id => [id, { hp: 1, items: [], cuff: false }])), cards: { pile: V.g.pile, color: V.g.color, cnt: V.g.cnt, left: V.g.left } } } : V); scene.start(); } else makeScene();
   } else if (live) {
@@ -423,6 +459,7 @@ function render() {
 
 // ---------- toques ----------
 const UI = {
+  vest(pid) { ui.vp = pid || V.me; ui.vl = Looks.of(!V.hot && ui.look ? { look: ui.look } : P(ui.vp)).slice(); ui.vtab = 0; UI.sheet('vestidor'); }, vtab(i) { ui.vtab = i; faceQ = []; }, vset([i, v]) { ui.vl = ui.vl.slice(); ui.vl[i] = v; faceQ = []; Sound.play('item'); }, vazar() { ui.vl = Looks.random(); faceQ = []; Sound.play('flip'); },
   manual(d) { ui.backTo = ui.sheet === 'manual' ? ui.backTo : ui.sheet; ui.manK = d; ui.manI = 0; ui.sheet = 'manual'; }, man(d) { ui.manI = d; Sound.play('flip'); }, manoff() { ui.sheet = ui.backTo || null; ui.backTo = null; },
   solo() { location.href = './?solo'; }, multi() { if (HOST) location.href = './'; else { store.ses('ur-modo', 'linea'); location.reload(); } },
   linea() { goOnline(); }, uno() { if (net) { store.ses('ur-modo', 'solo'); return location.reload(); } store.ses('ur-modo', ''); startSolo(); }, volver() { ui.menu = 'como'; }, cerrar(n) { quit(n); }, irse() { quit('linea'); }, olvida() { hooks.save(null); ui.vieja = null; }, otra() { if (ui.falla === 'cerrada') cleanUrl(); if (net || ui.falla === 'fin' || ui.falla === 'cuenta') { store.ses('ur-modo', 'linea'); return location.reload(); } goOnline(); },

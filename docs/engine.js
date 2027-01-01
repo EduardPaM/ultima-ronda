@@ -659,6 +659,11 @@
       if (!p) return;
       var boss = tv || hot || p.id === S.host;
       if (t === 'me') { if (typeof d.alc === 'boolean') p.alc = d.alc; return; }
+      if (t === 'look') { // aspecto del personaje: 11 números
+        var w = hot && d.pid ? P(d.pid) : tv ? null : p;
+        if (w && typeof d.look === 'string' && /^\d{1,2}(\.\d{1,2}){10}$/.test(d.look)) w.look = d.look;
+        return;
+      }
       if (t.indexOf('room:') === 0) {
         if (!boss) return;
         if (t === 'room:start' && G[d.game] && online().length >= G[d.game].min) {
@@ -711,7 +716,7 @@
       var tv = key === 'tv', p = byKey(key), pid = tv ? 'tv' : p ? p.id : null;
       return {
         now: now, me: pid, host: S.host, boss: tv || hot || (!!p && pid === S.host), hot: hot, actor: actor(),
-        players: S.players.map(function (q) { return { id: q.id, name: q.name, c: q.c, on: q.on, alc: q.alc, sips: q.sips, score: q.score }; }),
+        players: S.players.map(function (q) { return { id: q.id, name: q.name, c: q.c, look: q.look || '', on: q.on, alc: q.alc, sips: q.sips, score: q.score }; }),
         cfg: S.cfg, opt: op, ban: p ? 0 : S.ban[key] || 0, game: S.game, g: S.game && pid ? G[S.game].view(pid, now) : null, ev: S.ev
       };
     }

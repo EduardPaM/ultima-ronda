@@ -27,7 +27,6 @@ export function preload() {
     new HDRLoader().loadAsync('tex/bar.hdr').then(x => { const d = x.image.data, top = T.DataUtils.toHalfFloat(9); for (let i = 0; i < d.length; i++) if (d[i] > top && i % 4 < 3) d[i] = top; // sin puntos que quemen el reflejo
       x.mapping = T.EquirectangularReflectionMapping; kit.hdr = x; step(); })
   ]).then(() => {
-    kit.cast = CAST.map(c => fuse(kit.g['c_' + c].scene));
     kit.clips = {};
     for (const a of kit.g.anims.animations) {
       const n = a.name, lo = a.tracks.filter(t => LOWER.test(t.name)), up = a.tracks.filter(t => !LOWER.test(t.name));
@@ -38,41 +37,97 @@ export function preload() {
   }).catch(e => { kit.ready = null; throw e; });
 }
 
-// Une cuerpo, brazos, capa y ojos en una sola SkinnedMesh: de 9 llamadas de dibujo a 1 o 2.
-function fuse(root) {
-  root.updateMatrixWorld(true);
-  const skinned = [], rigid = [];
-  root.traverse(o => { if (o.isSkinnedMesh) skinned.push(o); else if (o.isMesh) rigid.push(o); });
-  const master = skinned[0].skeleton, idx = new Map(master.bones.map((b, i) => [b.name, i]));
-  const byMat = new Map(); let top = 0;
-  const add = (m, fn) => {
-    const g = m.geometry, p = g.attributes.position, n = g.attributes.normal, uv = g.attributes.uv, c = p.count;
-    const P = new Float32Array(c * 3), Nn = new Float32Array(c * 3), U = new Float32Array(c * 2), I = new Uint16Array(c * 4), W = new Float32Array(c * 4), v = new T.Vector3();
-    const mat = fn(I, W), nm = new T.Matrix3().getNormalMatrix(mat);
-    for (let i = 0; i < c; i++) {
-      v.fromBufferAttribute(p, i).applyMatrix4(mat).toArray(P, i * 3); if (/Head|Skull/.test(m.name)) top = Math.max(top, v.y);
-      v.fromBufferAttribute(n, i).applyMatrix3(nm).normalize().toArray(Nn, i * 3); if (uv) { U[i * 2] = uv.getX(i); U[i * 2 + 1] = uv.getY(i); }
-    }
-    const o = new T.BufferGeometry(); o.setAttribute('position', new T.BufferAttribute(P, 3)); o.setAttribute('normal', new T.BufferAttribute(Nn, 3)); o.setAttribute('uv', new T.BufferAttribute(U, 2)); o.setAttribute('skinIndex', new T.BufferAttribute(I, 4)); o.setAttribute('skinWeight', new T.BufferAttribute(W, 4));
-    o.setIndex(g.index ? Array.from(g.index.array) : Array.from({ length: c }, (_, i) => i));
-    const k = m.material.name; if (!byMat.has(k)) byMat.set(k, { mat: m.material, gs: [] }); byMat.get(k).gs.push(o);
-  };
-  const HAT = /_(Hat|Helmet)$|Shield/;
-  for (const m of skinned) if (!HAT.test(m.name)) add(m, (I, W) => { const a = m.geometry.attributes.skinIndex, w = m.geometry.attributes.skinWeight; for (let i = 0; i < a.count; i++) for (let k = 0; k < 4; k++) { I[i * 4 + k] = idx.get(m.skeleton.bones[a.getComponent(i, k)].name) ?? 0; W[i * 4 + k] = w.getComponent(i, k); } return new T.Matrix4(); });
-  for (const m of rigid) {
-    if (HAT.test(m.name)) continue; let b = m.parent; while (b && !idx.has(b.name)) b = b.parent; if (!b) continue; const bi = idx.get(b.name);
-    add(m, (I, W) => { for (let i = 0; i < W.length; i += 4) { I[i] = bi; W[i] = 1; } return master.boneInverses[bi].clone().invert().multiply(b.matrixWorld.clone().invert()).multiply(m.matrixWorld); });
+// ---------- vestidor: cabezas, ropa, capas y sombreros intercambiables sobre el mismo esqueleto ----------
+const TELA = { Barbarian: '01 11', Knight: '30 70', Mage: '01 71', Rogue: '01 11', Rogue_Hooded: '01 11', Skeleton_Minion: '70 50', Skeleton_Mage: '22 70', Skeleton_Rogue: '70 22', Skeleton_Warrior: '30 70' };
+const HATS = { 5: ['Barbarian', /_Hat$/], 6: ['Mage', /_Hat$/], 7: ['Knight', /_Helmet$/], 8: ['Skeleton_Mage', /_Hat$/], 9: ['Skeleton_Warrior', /_Helmet$/], 10: ['Skeleton_Rogue', /_Hood$/] };
+const CAPES = [null, 'Barbarian', 'Knight', 'Mage', 'Rogue', 'Skeleton_Rogue', 'Skeleton_Warrior', 'Skeleton_Minion'];
+let lib = null;
+function library() {
+  const out = { head: [], body: [], cape: [null], hat: {}, tex: {} }; let master = null;
+  for (const name of CAST) {
+    const root = kit.g['c_' + name].scene, sk = [], rigid = []; root.updateMatrixWorld(true); root.traverse(o => { if (o.isSkinnedMesh) sk.push(o); else if (o.isMesh) rigid.push(o); });
+    const S = sk[0].skeleton; if (!master) master = S; const idx = new Map(master.bones.map((b, i) => [b.name, i])), own = new Map(S.bones.map((b, i) => [b.name, i])), skel = name.startsWith('Skeleton'), tela = TELA[name].split(' ');
+    const lum = m => { const t = m.map; if (!t) return null; if (t.userData.lum) return t.userData.lum; const c = document.createElement('canvas'); c.width = 64; c.height = 64; const x = c.getContext('2d', { willReadFrequently: true }); x.drawImage(t.image, 0, 0, 64, 64); const d = x.getImageData(0, 0, 64, 64).data, L = []; for (let r = 0; r < 4; r++) for (let q = 0; q < 8; q++) { let a = 0; for (let y = 1; y < 15; y++) for (let z = 1; z < 7; z++) { const o = ((r * 16 + y) * 64 + q * 8 + z) * 4, f = v => (v / 255) ** 2.2; a += f(d[o]) * .2126 + f(d[o + 1]) * .7152 + f(d[o + 2]) * .0722; } L[r * 8 + q] = a / 84; } return t.userData.lum = L; };
+    // pinta: 1 piel, 2 pelo, 3 ropa, 4 capa, 5 sombrero
+    const kind = (what, cell) => what === 'cape' ? 4 : what === 'hat' ? (/^(70|11|30|22|40)$/.test(cell) ? 5 : 0) : cell === (skel ? '11' : '00') || (name === 'Mage' && cell === '72') ? 1 : what === 'head' && !skel && cell === '10' ? 2 : tela.includes(cell) ? 3 : 0;
+    const bake = (list, what, toHead) => {
+      const by = new Map(); let eye = [0, 0, 0, 0], top = 0; const hi = idx.get('head'), inv = master.boneInverses[hi];
+      for (const m of list) {
+        const g = m.geometry, p = g.attributes.position, n = g.attributes.normal, uv = g.attributes.uv, c = p.count, L = lum(m.material), A = { position: new Float32Array(c * 3), normal: new Float32Array(c * 3), uv: new Float32Array(c * 2), tinte: new Float32Array(c * 2), skinIndex: new Uint16Array(c * 4), skinWeight: new Float32Array(c * 4) }, v = new T.Vector3();
+        let mat = new T.Matrix4(), bone = -1; if (!m.isSkinnedMesh) { let b = m.parent; while (b && !own.has(b.name)) b = b.parent; const bi = own.get(b.name); bone = idx.get(b.name); mat = toHead ? b.matrixWorld.clone().invert().multiply(m.matrixWorld) : S.boneInverses[bi].clone().invert().multiply(b.matrixWorld.clone().invert()).multiply(m.matrixWorld); }
+        const nm = new T.Matrix3().getNormalMatrix(mat);
+        for (let i = 0; i < c; i++) {
+          v.fromBufferAttribute(p, i).applyMatrix4(mat).toArray(A.position, i * 3); const u = uv ? uv.getX(i) : 0, w = uv ? uv.getY(i) : 0, cell = '' + Math.min(7, u * 8 | 0) + Math.min(3, w * 4 | 0); if (uv) { A.uv[i * 2] = u; A.uv[i * 2 + 1] = w; } if (L) { A.tinte[i * 2] = kind(what, cell); A.tinte[i * 2 + 1] = L[+cell[1] * 8 + +cell[0]] || .5; }
+          if (what === 'head') { v.applyMatrix4(inv); top = Math.max(top, v.y); if (/_Eyes$/.test(m.name) || (!skel && cell === '20')) { eye[0] += Math.abs(v.x); eye[1] += v.y; eye[2] = Math.max(eye[2], v.z); eye[3]++; } }
+          v.fromBufferAttribute(n, i).applyMatrix3(nm).normalize().toArray(A.normal, i * 3);
+          for (let k = 0; k < 4; k++) if (bone >= 0) { A.skinIndex[i * 4 + k] = bone; A.skinWeight[i * 4 + k] = k ? 0 : 1; } else { A.skinIndex[i * 4 + k] = idx.get(S.bones[g.attributes.skinIndex.getComponent(i, k)].name) ?? 0; A.skinWeight[i * 4 + k] = g.attributes.skinWeight.getComponent(i, k); }
+        }
+        const o = new T.BufferGeometry(); for (const k in A) if (!toHead || !k.startsWith('skin')) o.setAttribute(k, new T.BufferAttribute(A[k], { position: 3, normal: 3, uv: 2, tinte: 2, skinIndex: 4, skinWeight: 4 }[k])); o.setIndex(g.index ? Array.from(g.index.array) : Array.from({ length: c }, (_, i) => i));
+        const key = m.material.name; if (!by.has(key)) by.set(key, { m: m.material, g: [] }); by.get(key).g.push(o);
+      }
+      const P = [...by.values()]; if (!P.length) return null; return { geo: mergeGeometries(P.map(q => mergeGeometries(q.g)), true), mats: P.map(q => q.m), top, eye: eye[3] ? { x: eye[0] / eye[3], y: eye[1] / eye[3], z: eye[2] } : null };
+    };
+    const all = [...sk, ...rigid], f = r => all.filter(m => r.test(m.name));
+    out.head.push(bake(f(/_(Head|Head_Hooded|Skull|Jaw|Eyes)$/), 'head')); out.body.push(bake(f(/_(Body|ArmLeft|ArmRight|LegLeft|LegRight)$/), 'body'));
+    const ci = CAPES.indexOf(name); if (ci > 0) out.cape[ci] = bake(f(/_(Cape|Cloak)$/), 'cape');
+    for (const k in HATS) if (HATS[k][0] === name) out.hat[k] = bake(f(HATS[k][1]), 'hat', true);
   }
-  const parts = [...byMat.values()], geo = mergeGeometries(parts.map(p => mergeGeometries(p.gs)), true);
-  const mats = parts.map(p => { const m = p.mat; m.metalness = 0; m.roughness = .62; m.side = T.DoubleSide; if (/glow|eye/i.test(m.name)) { m.emissive = new T.Color('#7fe9ff'); m.emissiveIntensity = 2.2; } return m; });
-  const sk = new T.SkinnedMesh(geo, mats); sk.name = 'cuerpo'; sk.frustumCulled = false; sk.castShadow = sk.receiveShadow = true;
-  const rig = master.bones[0].parent; [...skinned, ...rigid].forEach(m => m.removeFromParent()); rig.add(sk); sk.bind(master, new T.Matrix4());
-  const head = master.bones[idx.get('head')]; const hy = new T.Vector3().setFromMatrixPosition(master.boneInverses[idx.get('head')].clone().invert()).y;
-  root.userData = { top: top - hy, head: head.name }; return root;
+  // esqueleto limpio para clonar
+  const root = kit.g.c_Barbarian.scene, del = []; out.rig = cloneSkinned(root); out.rig.traverse(o => { if (o.isMesh) del.push(o); }); del.forEach(o => o.removeFromParent()); out.names = master.bones.map(b => b.name); out.inv = master.boneInverses; return out;
 }
-export function actor(i) {
-  const src = kit.cast[i % kit.cast.length], o = cloneSkinned(src); o.userData = { ...src.userData };
-  const sk = o.getObjectByName('cuerpo'); sk.material = sk.material.map(m => m.clone()); return o;
+function paint(src, tint) { // materiales con cinco tintes independientes
+  return src.map(m0 => {
+    const m = m0.clone(); m.metalness = 0; m.roughness = .62; m.side = T.DoubleSide; if (/glow/i.test(m0.name)) { m.emissive = new T.Color('#7fe9ff'); m.emissiveIntensity = 2.2; return m; }
+    m.onBeforeCompile = s => { s.uniforms.uT = { value: tint }; s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nattribute vec2 tinte; varying vec2 vT;').replace('#include <uv_vertex>', '#include <uv_vertex>\nvT = tinte;'); s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec2 vT; uniform vec4 uT[6];').replace('#include <map_fragment>', '#include <map_fragment>\n{ int k = int(vT.x + .5); if (k > 0) { vec4 c = uT[k]; if (c.a > .5) diffuseColor.rgb = c.rgb * clamp(dot(diffuseColor.rgb, vec3(.2126, .7152, .0722)) / max(.02, vT.y), .3, 2.); } }'); };
+    m.customProgramCacheKey = () => 'vestidor'; return m;
+  });
+}
+export function dress(a) { // a = aspecto ya validado; devuelve el personaje completo
+  lib = lib || library(); const P = Looks.PARTS, root = cloneSkinned(lib.rig), bones = {}, mats = [], skins = [], extras = []; root.traverse(o => { if (o.isBone) bones[o.name] = o; });
+  const col = (i, k) => { const h = P[i].h[a[k ?? i]]; if (!h) return new T.Vector4(0, 0, 0, 0); const c = new T.Color(h); return new T.Vector4(c.r, c.g, c.b, 1); }, tint = [new T.Vector4(), col(3), col(4), col(5), col(6), col(8)];
+  const S = new T.Skeleton(lib.names.map(n => bones[n]), lib.inv), rig = bones[lib.names[0]].parent;
+  for (const q of [lib.head[a[0]], lib.body[a[1]], lib.cape[a[2]]]) { if (!q) continue; const ms = paint(q.mats, tint), m = new T.SkinnedMesh(q.geo, ms); m.frustumCulled = false; m.castShadow = m.receiveShadow = true; rig.add(m); m.bind(S, new T.Matrix4()); mats.push(...ms); skins.push(m); }
+  const H = lib.head[a[0]], eye = H.eye || { x: .2, y: .45, z: .5 }, hc = P[8].h[a[8]], put = (b, o) => { o.traverse(x => { if (x.isMesh) x.castShadow = true; }); b.add(o); extras.push(o); return o; };
+  if (a[7] >= 1 && a[7] <= 4) { const o = put(bones.head, weld(hat(hc || Art.COLORS[(a[0] * 5 + a[7]) % 9], a[7] - 1))); o.position.y = H.top - .1; o.rotation.set(-.08, 0, .09); }
+  else if (lib.hat[a[7]]) { const q = lib.hat[a[7]], ms = paint(q.mats, tint), o = put(bones.head, new T.Mesh(q.geo, ms)); mats.push(...ms); }
+  else if (a[7] > 10) { const o = put(bones.head, gear('hat', a[7], hc)); o.position.y = H.top - .1; }
+  if (a[9]) put(bones.head, gear('cara', a[9], null, eye));
+  if (a[10]) { const g = gear('extra', a[10]), w = new T.Group(), hw = new T.Vector3().setFromMatrixPosition(lib.inv[lib.names.indexOf('head')].clone().invert()); g.position.copy(hw); w.add(g); w.applyMatrix4(lib.inv[lib.names.indexOf('chest')]); put(bones.chest, w); }
+  root.userData = { bones, skins, extras, show(v) { skins.forEach(o => o.visible = v); extras.forEach(o => o.visible = v); }, dispose() { mats.forEach(m => m.dispose()); extras.forEach(e => e.traverse(o => { if (o.isMesh && !Object.values(lib.hat).some(h => h && h.geo === o.geometry)) o.geometry.dispose(); })); S.dispose(); } }; return root;
+}
+export const actor = i => { const a = Looks.base(i); a[7] = 0; return dress(a); };
+// une las piezas que comparten material: un collar de 18 flores pasa de 18 dibujos a 4
+const gearMat = new Map();
+function weld(g) {
+  const by = new Map(), out = new T.Group(); g.updateMatrixWorld(true); g.traverse(o => { if (!o.isMesh) return; const x = o.geometry.index ? o.geometry.toNonIndexed() : o.geometry.clone(); for (const k of Object.keys(x.attributes)) if (k !== 'position' && k !== 'normal') x.deleteAttribute(k); x.applyMatrix4(o.matrixWorld); if (!by.has(o.material)) by.set(o.material, []); by.get(o.material).push(x); o.geometry.dispose(); });
+  for (const [m, l] of by) out.add(new T.Mesh(l.length > 1 ? mergeGeometries(l) : l[0], m)); return out;
+}
+// accesorios modelados en código
+function gear(kind, k, c, e) {
+  const g = new T.Group(), M = (col, o) => { const k = col + JSON.stringify(o || {}); if (!gearMat.has(k)) gearMat.set(k, new T.MeshPhysicalMaterial({ color: col, roughness: .45, ...o })); return gearMat.get(k); }, ink = M('#14110f', { roughness: .3, clearcoat: .8 }), gold = M('#e8b23c', { metalness: 1, roughness: .2 }), add = (geo, m, x = 0, y = 0, z = 0, rx = 0, ry = 0, rz = 0) => { const o = mesh(geo, m, x, y, z); o.rotation.set(rx, ry, rz); g.add(o); return o; };
+  if (kind === 'hat') {
+    const cl = M(c || '#8a5a2c', { roughness: .8 });
+    if (k === 11) { add(new T.LatheGeometry([[0, .5], [.1, .5], [.2, .4], [.27, .1], [.3, .04], [.55, .0], [.84, .1], [.92, .2], [.94, .19], [.85, .06], [.55, -.04], [0, -.04]].map(p => new T.Vector2(...p)), 40), cl); add(new T.TorusGeometry(.275, .03, 8, 36), gold, 0, .09, 0, Math.PI / 2); add(new T.TorusGeometry(.91, .022, 8, 48), gold, 0, .18, 0, Math.PI / 2); }
+    else if (k === 12) for (const s of [-1, 1]) { const cu = new T.QuadraticBezierCurve3(new T.Vector3(s * .22, -.12, .1), new T.Vector3(s * .42, .12, .1), new T.Vector3(s * .3, .36, .14)); for (let i = 0; i < 9; i++) { const p = cu.getPoint(i / 8); add(new T.SphereGeometry(.085 * (1 - i / 10), 12, 10), M(c || '#b8261a', { clearcoat: .6 }), p.x, p.y, p.z); } }
+    else if (k === 13) { add(new T.TorusGeometry(.33, .035, 10, 44), new T.MeshStandardMaterial({ color: c || '#ffdf7a', emissive: c || '#ffc94a', emissiveIntensity: 1.6 }), 0, .32, 0, Math.PI / 2 - .12); }
+    else for (const s of [-1, 1]) { const o = add(new T.CapsuleGeometry(.1, .42, 6, 16), M(c || '#f2ead8', { roughness: .9 }), s * .17, .24, 0, 0, 0, s * -.16); o.scale.z = .5; const q = add(new T.CapsuleGeometry(.055, .34, 6, 14), M('#e58aa0', { roughness: .9 }), s * .17, .24, .035, 0, 0, s * -.16); q.scale.z = .5; }
+  } else if (kind === 'cara') {
+    const { x, y, z } = e, arms = m => { for (const s of [-1, 1]) add(new T.BoxGeometry(.02, .03, .5), m, s * (x + .2), y + .02, z - .24); };
+    if (k === 1) { for (const s of [-1, 1]) { const o = add(new T.BoxGeometry(.28, .17, .04), ink, s * x, y, z + .035); o.rotation.z = s * -.05; } add(new T.BoxGeometry(x * 2, .035, .03), ink, 0, y + .06, z + .04); arms(ink); }
+    else if (k === 2) { for (const s of [-1, 1]) { add(new T.TorusGeometry(.135, .016, 10, 32), gold, s * x, y, z + .04); add(new T.CircleGeometry(.125, 28), new T.MeshPhysicalMaterial({ color: '#bfe8ff', transparent: true, opacity: .22, roughness: .05 }), s * x, y, z + .038); } add(new T.TorusGeometry(.06, .012, 8, 14, Math.PI), gold, 0, y, z + .04); arms(gold); }
+    else if (k === 3) { add(new T.CylinderGeometry(.145, .15, .03, 24), ink, x, y, z + .03, Math.PI / 2); const t = add(new T.TorusGeometry(.52, .016, 6, 48), ink, 0, y + .06, z - .5, Math.PI / 2, 0, 0); t.rotation.set(Math.PI / 2, .2, 0); t.scale.set(1, .99, 1); }
+    else if (k === 4) for (const s of [-1, 1]) { const cu = new T.QuadraticBezierCurve3(new T.Vector3(s * .015, y - .17, z + .08), new T.Vector3(s * .17, y - .3, z + .09), new T.Vector3(s * .33, y - .1, z + .02)); for (let i = 0; i < 12; i++) { const p = cu.getPoint(i / 11); add(new T.SphereGeometry(.072 * (1 - (i / 11) ** 2 * .72), 10, 8), M('#2b1a10', { roughness: .8 }), p.x, p.y, p.z); } }
+    else if (k === 5) add(new T.SphereGeometry(.1, 20, 16), M('#d8261a', { clearcoat: 1, roughness: .2 }), 0, y - .1, z + .05);
+    else if (k === 6) { const q = new T.Group(); q.position.set(.1, y - .25, z + .02); q.rotation.set(1.25, 0, -.85); g.add(q); q.add(mesh(new T.CylinderGeometry(.042, .046, .36, 14), M('#6a3f22', { roughness: .9 }), 0, .18, 0), mesh(new T.CylinderGeometry(.047, .047, .04, 14), M('#dba32e'), 0, .09, 0), mesh(new T.CylinderGeometry(.044, .044, .045, 14), new T.MeshStandardMaterial({ color: '#331100', emissive: '#ff5a1c', emissiveIntensity: 2.4 }), 0, .375, 0)); }
+    else if (k === 7) { for (const s of [-1, 1]) { const o = add(new T.TorusGeometry(.13, .05, 8, 28), ink, s * x, y, z + .015); o.scale.set(1.15, .85, .45); } add(new T.BoxGeometry(.14, .08, .04), ink, 0, y + .01, z + .015); const t = add(new T.TorusGeometry(.52, .022, 6, 48), ink, 0, y, z - .5); t.rotation.x = Math.PI / 2; }
+    else { const h = new T.Shape(); h.moveTo(0, -.13); h.bezierCurveTo(-.2, .0, -.14, .15, 0, .06); h.bezierCurveTo(.14, .15, .2, .0, 0, -.13); const q = new T.ExtrudeGeometry(h, { depth: .02, bevelEnabled: true, bevelSize: .012, bevelThickness: .01 }); for (const s of [-1, 1]) add(q, M('#e0407e', { clearcoat: 1, roughness: .2 }), s * x, y, z + .03); arms(M('#e0407e')); }
+  } else {
+    if (k === 1) { add(new T.TorusGeometry(.37, .036, 10, 44), gold, 0, -.17, .1, Math.PI / 2 - .5); add(new T.CylinderGeometry(.1, .1, .035, 24), gold, 0, -.41, .45, Math.PI / 2 - .2); }
+    else if (k === 2) { for (const s of [-1, 1]) { const o = add(new T.ConeGeometry(.085, .17, 4), M('#b8261a', { roughness: .5 }), s * .09, -.1, .37, 0, 0, s * Math.PI / 2); o.scale.z = .5; } add(new T.SphereGeometry(.042, 12, 10), M('#7a140c'), 0, -.1, .38); }
+    else if (k === 3) { const w = M('#b8261a', { roughness: 1 }); add(new T.TorusGeometry(.27, .085, 12, 36), w, 0, -.05, .03, Math.PI / 2); add(new T.BoxGeometry(.15, .42, .06), w, .14, -.28, .33, -.12, 0, .1); add(new T.BoxGeometry(.155, .05, .065), M('#e9e0c7', { roughness: 1 }), .16, -.42, .35, -.12, 0, .1); }
+    else for (let i = 0; i < 18; i++) { const t = i / 18 * Math.PI * 2; add(new T.IcosahedronGeometry(.085, 0), M(['#e0407e', '#f2c230', '#f2ead8', '#e06a24'][i % 4], { roughness: .9 }), Math.cos(t) * .38, -.15 - Math.sin(t) * .17, .09 + Math.sin(t) * .35, i, i * 2); }
+  }
+  return weld(g);
 }
 
 // ---------- escopeta: apunta a +Z, el origen está en la empuñadura ----------

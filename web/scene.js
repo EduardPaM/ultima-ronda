@@ -5,7 +5,7 @@ import { RenderPass } from './lib/RenderPass.js';
 import { ShaderPass } from './lib/ShaderPass.js';
 import { UnrealBloomPass } from './lib/UnrealBloomPass.js';
 import { OutputPass } from './lib/OutputPass.js';
-import { kit, preload, actor, shotgun, shellMesh, itemMesh, mugMesh, hat } from './props.js';
+import { kit, preload, actor, dress, shotgun, shellMesh, itemMesh, mugMesh, hat } from './props.js';
 export { kit, preload };
 
 const V = (x = 0, y = 0, z = 0) => new T.Vector3(x, y, z), PI = Math.PI;
@@ -94,13 +94,11 @@ export async function createScene(canvas, tags, flashEl, isTv) {
   // ---------- jugadores ----------
   const figs = new Map(), stoolSrc = kit.g.stool.scene;
   function makeFig(p) {
-    const g = new T.Group(), body = actor(p.c), sk = body.getObjectByName('cuerpo'); body.position.y = 0; g.add(body); scene.add(g);
-    const bone = {}; body.traverse(o => { if (o.isBone) bone[o.name] = o; });
-    const h = hat(Art.COLORS[p.c], p.c % 4); h.position.y = body.userData.top - .1; h.rotation.set(-.08, 0, (p.c % 2 ? 1 : -1) * .1); bone.head.add(h);
-    sk.material.forEach(m => { if (!m.emissiveIntensity || m.emissiveIntensity < 2) m.color.lerp(new T.Color(Art.COLORS[p.c]), .16); });
+    const g = new T.Group(), look = Looks.of(p), body = dress(look), UD = body.userData; body.position.y = 0; g.add(body); scene.add(g);
+    const bone = UD.bones;
     const stool = stoolSrc.clone(true); stool.scale.set(1.75, 1.35, 1.75); stool.traverse(o => { if (o.isMesh) { o.castShadow = o.receiveShadow = true; } });
     const pad = mesh(new T.CylinderGeometry(.36, .37, .07, 32), new T.MeshPhysicalMaterial({ color: Art.COLORS[p.c], roughness: .45, clearcoat: .4 }), 0, .61, 0); pad.castShadow = pad.receiveShadow = true; const seatG = new T.Group(); seatG.add(stool, pad); scene.add(seatG);
-    const mix = new T.AnimationMixer(body), f = { g, body, sk, bone, mix, seatG, id: p.id, c: p.c, act: {}, cur: {}, yaw: 0, yawT: 0, look: 0, tilt: 0, vel: 0, alive: true, shock: 0, slide: 0 };
+    const mix = new T.AnimationMixer(body), f = { g, body, traje: Looks.str(look), show: UD.show, free: UD.dispose, seen: true, bone, mix, seatG, id: p.id, c: p.c, act: {}, cur: {}, yaw: 0, yawT: 0, look: 0, tilt: 0, vel: 0, alive: true, shock: 0, slide: 0 };
     const cuffs = itemMesh('esposas'); cuffs.scale.setScalar(1.5); cuffs.visible = false; scene.add(cuffs); f.cuffs = cuffs;
     const mug = mugMesh(); scene.add(mug); f.mug = mug;
     f.play = (name, o = {}) => { for (const layer of o.layer ? [o.layer] : ['lo', 'up']) { const key = name + layer, c = f.act[key] || (f.act[key] = mix.clipAction(kit.clips[name][layer])), old = f.cur[layer]; if (old === c && !o.once) continue; c.reset(); c.setLoop(o.once ? T.LoopOnce : T.LoopRepeat, Infinity); c.clampWhenFinished = true; c.timeScale = o.speed || 1; if (o.at) c.time = o.at; c.setEffectiveWeight(1).play(); if (old && old !== c) c.crossFadeFrom(old, o.fade ?? .22, false); f.cur[layer] = c; } };
@@ -108,7 +106,7 @@ export async function createScene(canvas, tags, flashEl, isTv) {
     f.sit(0, Math.random() * 3); mix.update(.01);
     const tag = document.createElement('div'); tag.className = 'tag'; tags.append(tag); f.tag = tag; return f;
   }
-  function killFig(f) { [f.g, f.seatG, f.cuffs, f.mug].forEach(o => o.removeFromParent()); f.tag.remove(); f.mix.stopAllAction(); figs.delete(f.id); }
+  function killFig(f) { [f.g, f.seatG, f.cuffs, f.mug].forEach(o => o.removeFromParent()); f.tag.remove(); f.mix.stopAllAction(); f.free(); figs.delete(f.id); }
 
   // ---------- objetos sobre la mesa ----------
   const MAXI = 96, piles = {}; for (const k in kit.items) piles[k] = kit.items[k].map(p => { const m = new T.InstancedMesh(p.g, p.m, MAXI); m.count = 0; m.castShadow = m.receiveShadow = true; m.frustumCulled = false; scene.add(m); return m; });
@@ -133,7 +131,7 @@ export async function createScene(canvas, tags, flashEl, isTv) {
     const lob = v.g.phase === 'lobby', was = prev && prev.g.phase === 'lobby';
     if (lob && was) { if (o.length !== N) { N = Math.max(1, o.length); RS = Math.max(2.25, .225 * N + .62); buildTable(RS - .52); } }
     else if (!prev || lob !== was || prev.g.order.join() !== o.join() || v.g.loads < prev.g.loads || v.g.key !== prev.g.key) { born.clear(); cardsOff(); N = o.length; RS = Math.max(2.25, .225 * N + .62); buildTable(RS - .52); cut = true; act = null; winAt = died = -1; [...figs.values()].forEach(killFig); deco.children.forEach(h => { const r = Math.min(tableR * .34, .85); h.position.set(Math.cos(h.userData.a) * r, 0, Math.sin(h.userData.a) * r); h.visible = N > 3; }); }
-    for (const f of [...figs.values()]) if (!pl[f.id] || pl[f.id].c !== f.c) killFig(f);
+    for (const f of [...figs.values()]) if (!pl[f.id] || pl[f.id].c !== f.c || Looks.str(Looks.of(pl[f.id])) !== f.traje) killFig(f);
     o.forEach((id, i) => {
       const p = pl[id]; if (!p) return; if (!figs.has(id)) figs.set(id, makeFig(p)); const f = figs.get(id), s = v.g.st[id];
       f.pos = seat(i - Math.max(0, mine)); f.g.position.set(f.pos.x, FLOOR, f.pos.z); f.seatG.position.copy(f.g.position); f.face = Math.atan2(-f.pos.x, -f.pos.z); f.seatG.rotation.y = f.face;
@@ -291,7 +289,7 @@ export async function createScene(canvas, tags, flashEl, isTv) {
       const aiming = act && act.a === f && !act.self && f.alive; f.yaw += ((aiming ? wrap : 0) - f.yaw) * damp(7, dt); f.g.rotation.y = f.face + f.yaw; f.look += ((aiming || !look ? 0 : clamp(wrap, -.95, .95)) - f.look) * damp(4, dt);
       f.vel += (-f.tilt * 70 - f.vel * 8) * Math.min(dt, .03); if (f.shock) { f.vel -= f.shock * 3.6; f.shock = 0; } f.tilt += f.vel * Math.min(dt, .03);
       if (f.alive) { f.bone.head.rotateY(f.look * .75); f.bone.chest.rotateY(f.look * .2); f.bone.chest.rotateX(f.tilt); if (act && act.b === f && !act.fired && !act.self) f.bone.head.rotateX(-.16 * io((clock - act.t) * 1.2)); }
-      f.sk.visible = !f.isMe || died >= 0 && clock - died > 2.4 || winAt >= 0; f.bone.head.children.forEach(c => { if (!c.isBone) c.visible = f.sk.visible; }); f.seatG.visible = !f.isMe || winAt >= 0;
+      const vis = !f.isMe || died >= 0 && clock - died > 2.4 || winAt >= 0; if (vis !== f.seen) f.show(f.seen = vis); f.seatG.visible = !f.isMe || winAt >= 0;
       if (f.cuffs.visible = !!f.cuffed && f.alive) { f.g.updateMatrixWorld(true); const a = f.bone.handslotr.getWorldPosition(V()), b = f.bone.handslotl.getWorldPosition(V()); if (f.isMe) f.cuffs.position.set(0, .02, tableR - .25); else f.cuffs.position.copy(a.lerp(b, .5)).add(V(0, .03, 0)); f.cuffs.rotation.y = f.face; }
     }
     // escopeta

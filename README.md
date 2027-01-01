@@ -14,6 +14,7 @@ Abre la página, toca **Cada quien con su teléfono** y crea una sala. Comparte 
 
 ## Cambiar cosas
 - Palabras y preguntas: `web/content.js`
+- Personajes, colores y accesorios: `web/looks.js`
 - Armar la página (`docs/`): `node paginas.mjs`
 - Armar los ejecutables: `./compilar.sh` (necesita Go)
 - Pruebas: `node test/reglas.mjs` y `node test/sim.mjs`
