@@ -57,7 +57,7 @@ async function join(code) {
   function end() { dead = true; clearInterval(iv); document.removeEventListener('visibilitychange', wake); removeEventListener('online', wake); removeEventListener('pagehide', bye); all.forEach(b => b.close()); }
   return {
     name: code, emit: (k, d) => put({ t: 'ev', k, d }), on: (k, f) => { (subs[k] = subs[k] || []).push(f); return () => {}; },
-    presence: async p => { const m = peers.find(x => x.sameTab), pr = { ...m.presence, ...p }; for (const k in pr) if (pr[k] === null) delete pr[k]; peers = peers.map(x => x === m ? { ...m, presence: pr } : x); clearTimeout(timer); timer = setTimeout(say, 40); },
+    presence: async p => { const m = peers.find(x => x.sameTab), pr = { ...m.presence, ...p }; for (const k in pr) if (pr[k] === null) delete pr[k]; peers = peers.map(x => x === m ? { ...m, presence: pr } : x); clearTimeout(timer); timer = setTimeout(say, 12); },
     peers: () => peers, onPeers: f => { watch.push(f); queueMicrotask(() => f({ peers, joined: peers, left: [], updated: [] })); return () => {}; }, connected: () => all.some(b => b.up), onConnection: f => { links.push(f); queueMicrotask(() => f(all.some(b => b.up))); return () => {}; },
     leave: async () => { await bye(); setTimeout(end, 200); }, via: () => all.map(b => b.up)
   };

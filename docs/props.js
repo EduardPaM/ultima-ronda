@@ -26,7 +26,8 @@ export function preload() {
     ...tex.map(([t, m]) => tl.loadAsync(`tex/${t}_${m}.jpg`).then(x => { x.wrapS = x.wrapT = T.RepeatWrapping; x.anisotropy = 4; if (m === 'Diffuse') x.colorSpace = T.SRGBColorSpace; kit.t[t + '_' + m] = x; step(); })),
     new HDRLoader().loadAsync('tex/bar.hdr').then(x => { const d = x.image.data, top = T.DataUtils.toHalfFloat(9); for (let i = 0; i < d.length; i++) if (d[i] > top && i % 4 < 3) d[i] = top; // sin puntos que quemen el reflejo
       x.mapping = T.EquirectangularReflectionMapping; kit.hdr = x; step(); })
-  ]).then(() => {
+  ]).then(async () => {
+    await library();
     kit.clips = {};
     for (const a of kit.g.anims.animations) {
       const n = a.name, lo = a.tracks.filter(t => LOWER.test(t.name)), up = a.tracks.filter(t => !LOWER.test(t.name));
@@ -41,8 +42,9 @@ export function preload() {
 const TELA = { Barbarian: '01 11', Knight: '30 70', Mage: '01 71', Rogue: '01 11', Rogue_Hooded: '01 11', Skeleton_Minion: '70 50', Skeleton_Mage: '22 70', Skeleton_Rogue: '70 22', Skeleton_Warrior: '30 70' };
 const HATS = { 5: ['Barbarian', /_Hat$/], 6: ['Mage', /_Hat$/], 7: ['Knight', /_Helmet$/], 8: ['Skeleton_Mage', /_Hat$/], 9: ['Skeleton_Warrior', /_Helmet$/], 10: ['Skeleton_Rogue', /_Hood$/] };
 const CAPES = [null, 'Barbarian', 'Knight', 'Mage', 'Rogue', 'Skeleton_Rogue', 'Skeleton_Warrior', 'Skeleton_Minion'];
-let lib = null;
-function library() {
+let lib = null; const nap = () => new Promise(r => setTimeout(r)); // reparte el trabajo para no congelar la pantalla
+async function library() {
+  if (lib) return;
   const out = { head: [], body: [], cape: [null], hat: {}, tex: {} }; let master = null;
   for (const name of CAST) {
     const root = kit.g['c_' + name].scene, sk = [], rigid = []; root.updateMatrixWorld(true); root.traverse(o => { if (o.isSkinnedMesh) sk.push(o); else if (o.isMesh) rigid.push(o); });
@@ -50,15 +52,17 @@ function library() {
     const lum = m => { const t = m.map; if (!t) return null; if (t.userData.lum) return t.userData.lum; const c = document.createElement('canvas'); c.width = 64; c.height = 64; const x = c.getContext('2d', { willReadFrequently: true }); x.drawImage(t.image, 0, 0, 64, 64); const d = x.getImageData(0, 0, 64, 64).data, L = []; for (let r = 0; r < 4; r++) for (let q = 0; q < 8; q++) { let a = 0; for (let y = 1; y < 15; y++) for (let z = 1; z < 7; z++) { const o = ((r * 16 + y) * 64 + q * 8 + z) * 4, f = v => (v / 255) ** 2.2; a += f(d[o]) * .2126 + f(d[o + 1]) * .7152 + f(d[o + 2]) * .0722; } L[r * 8 + q] = a / 84; } return t.userData.lum = L; };
     // pinta: 1 piel, 2 pelo, 3 ropa, 4 capa, 5 sombrero
     const kind = (what, cell) => what === 'cape' ? 4 : what === 'hat' ? (/^(70|11|30|22|40)$/.test(cell) ? 5 : 0) : cell === (skel ? '11' : '00') || (name === 'Mage' && cell === '72') ? 1 : what === 'head' && !skel && cell === '10' ? 2 : tela.includes(cell) ? 3 : 0;
-    const bake = (list, what, toHead) => {
+    const KIND = {}; for (const w of ['head', 'body', 'cape', 'hat']) KIND[w] = Array.from({ length: 32 }, (_, i) => kind(w, '' + i % 8 + (i >> 3)));
+    const bake = async (list, what, toHead) => {
+      await nap(); const tb = KIND[what];
       const by = new Map(); let eye = [0, 0, 0, 0], top = 0; const hi = idx.get('head'), inv = master.boneInverses[hi];
       for (const m of list) {
-        const g = m.geometry, p = g.attributes.position, n = g.attributes.normal, uv = g.attributes.uv, c = p.count, L = lum(m.material), A = { position: new Float32Array(c * 3), normal: new Float32Array(c * 3), uv: new Float32Array(c * 2), tinte: new Float32Array(c * 2), skinIndex: new Uint16Array(c * 4), skinWeight: new Float32Array(c * 4) }, v = new T.Vector3();
+        const eyes = /_Eyes$/.test(m.name), g = m.geometry, p = g.attributes.position, n = g.attributes.normal, uv = g.attributes.uv, c = p.count, L = lum(m.material), A = { position: new Float32Array(c * 3), normal: new Float32Array(c * 3), uv: new Float32Array(c * 2), tinte: new Float32Array(c * 2), skinIndex: new Uint16Array(c * 4), skinWeight: new Float32Array(c * 4) }, v = new T.Vector3();
         let mat = new T.Matrix4(), bone = -1; if (!m.isSkinnedMesh) { let b = m.parent; while (b && !own.has(b.name)) b = b.parent; const bi = own.get(b.name); bone = idx.get(b.name); mat = toHead ? b.matrixWorld.clone().invert().multiply(m.matrixWorld) : S.boneInverses[bi].clone().invert().multiply(b.matrixWorld.clone().invert()).multiply(m.matrixWorld); }
         const nm = new T.Matrix3().getNormalMatrix(mat);
         for (let i = 0; i < c; i++) {
-          v.fromBufferAttribute(p, i).applyMatrix4(mat).toArray(A.position, i * 3); const u = uv ? uv.getX(i) : 0, w = uv ? uv.getY(i) : 0, cell = '' + Math.min(7, u * 8 | 0) + Math.min(3, w * 4 | 0); if (uv) { A.uv[i * 2] = u; A.uv[i * 2 + 1] = w; } if (L) { A.tinte[i * 2] = kind(what, cell); A.tinte[i * 2 + 1] = L[+cell[1] * 8 + +cell[0]] || .5; }
-          if (what === 'head') { v.applyMatrix4(inv); top = Math.max(top, v.y); if (/_Eyes$/.test(m.name) || (!skel && cell === '20')) { eye[0] += Math.abs(v.x); eye[1] += v.y; eye[2] = Math.max(eye[2], v.z); eye[3]++; } }
+          v.fromBufferAttribute(p, i).applyMatrix4(mat).toArray(A.position, i * 3); const u = uv ? uv.getX(i) : 0, w = uv ? uv.getY(i) : 0, cell = Math.min(3, w * 4 | 0) * 8 + Math.min(7, u * 8 | 0); if (uv) { A.uv[i * 2] = u; A.uv[i * 2 + 1] = w; } if (L) { A.tinte[i * 2] = tb[cell]; A.tinte[i * 2 + 1] = L[cell] || .5; }
+          if (what === 'head') { v.applyMatrix4(inv); top = Math.max(top, v.y); if (eyes || (!skel && cell === 2)) { eye[0] += Math.abs(v.x); eye[1] += v.y; eye[2] = Math.max(eye[2], v.z); eye[3]++; } }
           v.fromBufferAttribute(n, i).applyMatrix3(nm).normalize().toArray(A.normal, i * 3);
           for (let k = 0; k < 4; k++) if (bone >= 0) { A.skinIndex[i * 4 + k] = bone; A.skinWeight[i * 4 + k] = k ? 0 : 1; } else { A.skinIndex[i * 4 + k] = idx.get(S.bones[g.attributes.skinIndex.getComponent(i, k)].name) ?? 0; A.skinWeight[i * 4 + k] = g.attributes.skinWeight.getComponent(i, k); }
         }
@@ -68,12 +72,12 @@ function library() {
       const P = [...by.values()]; if (!P.length) return null; return { geo: mergeGeometries(P.map(q => mergeGeometries(q.g)), true), mats: P.map(q => q.m), top, eye: eye[3] ? { x: eye[0] / eye[3], y: eye[1] / eye[3], z: eye[2] } : null };
     };
     const all = [...sk, ...rigid], f = r => all.filter(m => r.test(m.name));
-    out.head.push(bake(f(/_(Head|Head_Hooded|Skull|Jaw|Eyes)$/), 'head')); out.body.push(bake(f(/_(Body|ArmLeft|ArmRight|LegLeft|LegRight)$/), 'body'));
-    const ci = CAPES.indexOf(name); if (ci > 0) out.cape[ci] = bake(f(/_(Cape|Cloak)$/), 'cape');
-    for (const k in HATS) if (HATS[k][0] === name) out.hat[k] = bake(f(HATS[k][1]), 'hat', true);
+    out.head.push(await bake(f(/_(Head|Head_Hooded|Skull|Jaw|Eyes)$/), 'head')); out.body.push(await bake(f(/_(Body|ArmLeft|ArmRight|LegLeft|LegRight)$/), 'body'));
+    const ci = CAPES.indexOf(name); if (ci > 0) out.cape[ci] = await bake(f(/_(Cape|Cloak)$/), 'cape');
+    for (const k in HATS) if (HATS[k][0] === name) out.hat[k] = await bake(f(HATS[k][1]), 'hat', true);
   }
   // esqueleto limpio para clonar
-  const root = kit.g.c_Barbarian.scene, del = []; out.rig = cloneSkinned(root); out.rig.traverse(o => { if (o.isMesh) del.push(o); }); del.forEach(o => o.removeFromParent()); out.names = master.bones.map(b => b.name); out.inv = master.boneInverses; return out;
+  const root = kit.g.c_Barbarian.scene, del = []; out.rig = cloneSkinned(root); out.rig.traverse(o => { if (o.isMesh) del.push(o); }); del.forEach(o => o.removeFromParent()); out.names = master.bones.map(b => b.name); out.inv = master.boneInverses; lib = out;
 }
 function paint(src, tint) { // materiales con cinco tintes independientes
   return src.map(m0 => {
@@ -83,7 +87,7 @@ function paint(src, tint) { // materiales con cinco tintes independientes
   });
 }
 export function dress(a) { // a = aspecto ya validado; devuelve el personaje completo
-  lib = lib || library(); const P = Looks.PARTS, root = cloneSkinned(lib.rig), bones = {}, mats = [], skins = [], extras = []; root.traverse(o => { if (o.isBone) bones[o.name] = o; });
+  const P = Looks.PARTS, root = cloneSkinned(lib.rig), bones = {}, mats = [], skins = [], extras = []; root.traverse(o => { if (o.isBone) bones[o.name] = o; });
   const col = (i, k) => { const h = P[i].h[a[k ?? i]]; if (!h) return new T.Vector4(0, 0, 0, 0); const c = new T.Color(h); return new T.Vector4(c.r, c.g, c.b, 1); }, tint = [new T.Vector4(), col(3), col(4), col(5), col(6), col(8)];
   const S = new T.Skeleton(lib.names.map(n => bones[n]), lib.inv), rig = bones[lib.names[0]].parent;
   for (const q of [lib.head[a[0]], lib.body[a[1]], lib.cape[a[2]]]) { if (!q) continue; const ms = paint(q.mats, tint), m = new T.SkinnedMesh(q.geo, ms); m.frustumCulled = false; m.castShadow = m.receiveShadow = true; rig.add(m); m.bind(S, new T.Matrix4()); mats.push(...ms); skins.push(m); }

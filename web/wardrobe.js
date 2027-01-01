@@ -3,7 +3,7 @@ import * as T from './lib/three.module.min.js';
 import { kit, preload, dress } from './props.js';
 let R = null, scene, cam, key, rim; const buf = document.createElement('canvas'), bx = buf.getContext('2d', { willReadFrequently: true });
 async function init() {
-  await preload(); if (R) return; R = new T.WebGLRenderer({ antialias: true, alpha: true, preserveDrawingBuffer: true }); R.toneMapping = T.ACESFilmicToneMapping; R.setClearColor(0, 0);
+  await preload(); if (R) return; R = new T.WebGLRenderer({ antialias: true, alpha: true, preserveDrawingBuffer: true }); R.toneMapping = T.ACESFilmicToneMapping; R.setClearColor(0, 0); R.setPixelRatio(1); R.setSize(300, 380, false); // tamaño fijo: cambiarlo en cada retrato era lento
   scene = new T.Scene(); scene.environment = kit.hdr; scene.environmentIntensity = 1.1; key = new T.DirectionalLight('#ffe2b8', 3.2); key.position.set(-1.5, 2.6, 2.4); rim = new T.DirectionalLight('#ff4a3a', 2.4); rim.position.set(2.5, .8, -1.6); scene.add(key, rim); cam = new T.PerspectiveCamera(22, 1, .05, 40);
 }
 function pose(o, clip, t) { const m = new T.AnimationMixer(o); for (const l of ['lo', 'up']) m.clipAction(kit.clips[clip][l]).play(); m.setTime(t); o.updateMatrixWorld(true); return m; }
@@ -13,7 +13,7 @@ function pixel(w, h, line) { // pocos colores, tramado y contorno, igual que los
   if (line) { const s = new Uint8Array(w * h); for (let i = 0; i < w * h; i++) s[i] = p[i * 4 + 3] ? 1 : 0; for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { const i = y * w + x; if (s[i]) continue; if ((x && s[i - 1]) || (x < w - 1 && s[i + 1]) || (y && s[i - w]) || (y < h - 1 && s[i + w])) { p[i * 4] = 10; p[i * 4 + 1] = 9; p[i * 4 + 2] = 7; p[i * 4 + 3] = 255; } } }
   bx.putImageData(im, 0, 0);
 }
-function shoot(o, w, h, line) { scene.add(o); R.setPixelRatio(1); R.setSize(w * 3, h * 3, false); cam.aspect = w / h; cam.updateProjectionMatrix(); R.render(scene, cam); o.removeFromParent(); buf.width = w; buf.height = h; bx.imageSmoothingEnabled = true; bx.imageSmoothingQuality = 'high'; bx.clearRect(0, 0, w, h); bx.drawImage(R.domElement, 0, 0, w, h); pixel(w, h, line); }
+function shoot(o, w, h, line) { scene.add(o); const W = w * 2, H = h * 2; R.setViewport(0, 380 - H, W, H); cam.aspect = w / h; cam.updateProjectionMatrix(); R.render(scene, cam); o.removeFromParent(); buf.width = w; buf.height = h; bx.imageSmoothingEnabled = true; bx.imageSmoothingQuality = 'high'; bx.clearRect(0, 0, w, h); bx.drawImage(R.domElement, 0, 0, W, H, 0, 0, w, h); if (line) pixel(w, h, line); }
 // encuadres: busto para avatares; cuerpo entero para ropa y capa
 export async function portrait(a, size = 48, view = 'busto') {
   await init(); const o = dress(a); pose(o, 'Idle', .3); const full = view !== 'busto', back = view === 'espalda';
@@ -25,7 +25,7 @@ export async function preview(canvas, get, back) {
   const down = e => { drag = e.clientX; canvas.setPointerCapture(e.pointerId); }, move = e => { if (drag === null) return; yaw += (e.clientX - drag) * .012; spin = (e.clientX - drag) * .25; drag = e.clientX; }, up = () => { drag = null; };
   canvas.addEventListener('pointerdown', down); canvas.addEventListener('pointermove', move); canvas.addEventListener('pointerup', up); canvas.addEventListener('pointercancel', up);
   (function frame(t) {
-    if (dead) return; raf = requestAnimationFrame(frame); if (t - last < 40) return; const dt = Math.min(.1, (t - last) / 1000); last = t; const s = get(), k = Looks.str(s);
+    if (dead) return; raf = requestAnimationFrame(frame); if (t - last < 30) return; const dt = Math.min(.1, (t - last) / 1000); last = t; const s = get(), k = Looks.str(s);
     if (k !== was) { if (o) o.userData.dispose(); o = dress(s); mix = new T.AnimationMixer(o); for (const l of ['lo', 'up']) { mix.clipAction(kit.clips.Idle[l]).play(); } if (was && !calm) { for (const l of ['lo', 'up']) { const c = mix.clipAction(kit.clips.Cheer[l]); c.setLoop(T.LoopOnce); c.timeScale = 1.5; c.play(); } sway = 1; } was = k; }
     mix.update(dt); sway *= .88; if (back() !== side || sway > .8) { side = back(); rest = 0; spin = 0; }
     if (drag !== null) rest = 3; else if (rest > 0) { rest -= dt; yaw += spin * dt; spin *= .93; } // tras soltarlo se queda un momento donde lo dejaste

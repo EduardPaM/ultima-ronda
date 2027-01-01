@@ -14,14 +14,16 @@ const clamp = (x, a = 0, b = 1) => Math.min(b, Math.max(a, x)), damp = (k, dt) =
 const io = t => { t = clamp(t); return t * t * (3 - 2 * t); }, back = t => { t = clamp(t) - 1; return 1 + 2.7 * t * t * t + 1.7 * t * t; };
 const FLOOR = -1.02; // la mesa está en y = 0
 
+// calidad inicial: la que ya se aprendió en este equipo, o una según lo que declara
+function auto() { let s; try { s = localStorage.getItem('ur-q'); } catch (e) {} if (s !== null && /^[0-3]$/.test(s || '')) return +s; if (innerWidth > 1000) return 3; return (navigator.hardwareConcurrency || 8) <= 4 || (navigator.deviceMemory || 8) <= 3 ? 1 : 2; }
 export async function createScene(canvas, tags, flashEl, isTv) {
   await preload(); try { await document.fonts.load('60px Shrikhand'); } catch (e) {}
   const calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
-  const pref = (() => { const q = /[?&]q=(\d)/.exec(location.search); if (q) return { q: +q[1], fix: true }; let g; try { g = localStorage.getItem('ur-graf'); } catch (e) {} return g === 'alto' ? { q: 3, fix: true } : g === 'bajo' ? { q: 1, fix: true } : { q: isTv || innerWidth > 1000 ? 3 : 2, fix: false }; })();
+  const pref = (() => { const q = /[?&]q=(\d)/.exec(location.search); if (q) return { q: +q[1], fix: true }; let g; try { g = localStorage.getItem('ur-graf'); } catch (e) {} return g === 'alto' ? { q: 3, fix: true } : g === 'bajo' ? { q: 1, fix: true } : { q: auto(), fix: false }; })();
   let Q = pref.q;
   const R = new T.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
   R.toneMapping = T.ACESFilmicToneMapping; R.toneMappingExposure = 1.05; R.shadowMap.enabled = true; R.shadowMap.type = T.PCFShadowMap;
-  const scene = new T.Scene(), cam = new T.PerspectiveCamera(40, 1, .05, 60);
+  const scene = new T.Scene(), cam = new T.PerspectiveCamera(40, 1, .05, 60); cam.layers.enable(1); // capa 1: lo que no sale en el reflejo de los celulares
   scene.environment = scene.background = kit.hdr; scene.environmentIntensity = .85; scene.backgroundIntensity = .5; scene.backgroundBlurriness = .055;
   scene.environmentRotation.y = scene.backgroundRotation.y = isTv ? 2.75 : 1.1; scene.fog = new T.Fog('#0d0603', 9, 19);
 
@@ -35,7 +37,7 @@ export async function createScene(canvas, tags, flashEl, isTv) {
   const t = kit.t, floorTex = n => { const x = t['old_wood_floor_' + n]; x.repeat.set(7, 7); return x; };
   const floor = mesh(new T.CircleGeometry(12, 48), new T.MeshStandardMaterial({ map: floorTex('Diffuse'), normalMap: floorTex('nor_gl'), roughnessMap: floorTex('arm'), color: '#a5765a', roughness: .75, transparent: true })); floor.rotation.x = -PI / 2; floor.position.y = FLOOR; floor.receiveShadow = true;
   floor.material.onBeforeCompile = s => { s.fragmentShader = s.fragmentShader.replace('#include <opaque_fragment>', '#include <opaque_fragment>\n gl_FragColor.a = 1. - smoothstep(.27, .5, distance(vMapUv / 7., vec2(.5)));'); }; scene.add(floor);
-  for (const [a, r, s] of [[.75, 6.6, 1.7], [1.02, 7.2, 1.7], [2.7, 6.9, 1.8], [4.05, 6.8, 1.7], [4.3, 7.3, 1.9], [5.6, 7, 1.7]]) { const b = kit.g.barrel.scene.clone(true); b.position.set(Math.cos(a) * r, FLOOR, Math.sin(a) * r); b.scale.setScalar(s); b.rotation.y = a * 5; scene.add(b); }
+  for (const [a, r, s] of [[.75, 6.6, 1.7], [1.02, 7.2, 1.7], [2.7, 6.9, 1.8], [4.05, 6.8, 1.7], [4.3, 7.3, 1.9], [5.6, 7, 1.7]]) { const b = kit.g.barrel.scene.clone(true); b.position.set(Math.cos(a) * r, FLOOR, Math.sin(a) * r); b.scale.setScalar(s); b.rotation.y = a * 5; b.traverse(o => o.layers.set(1)); scene.add(b); }
 
   // ---------- mesa laqueada con reflejo real ----------
   const rrt = new T.WebGLRenderTarget(4, 4, { type: T.HalfFloatType, samples: 0 }), rcam = new T.PerspectiveCamera(), rmat = new T.Matrix4(), rU = { tR: { value: rrt.texture }, mR: { value: rmat }, kR: { value: 0 } };
@@ -97,19 +99,20 @@ export async function createScene(canvas, tags, flashEl, isTv) {
     const g = new T.Group(), look = Looks.of(p), body = dress(look), UD = body.userData; body.position.y = 0; g.add(body); scene.add(g);
     const bone = UD.bones;
     const stool = stoolSrc.clone(true); stool.scale.set(1.75, 1.35, 1.75); stool.traverse(o => { if (o.isMesh) { o.castShadow = o.receiveShadow = true; } });
-    const pad = mesh(new T.CylinderGeometry(.36, .37, .07, 32), new T.MeshPhysicalMaterial({ color: Art.COLORS[p.c], roughness: .45, clearcoat: .4 }), 0, .61, 0); pad.castShadow = pad.receiveShadow = true; const seatG = new T.Group(); seatG.add(stool, pad); scene.add(seatG);
+    const pad = mesh(new T.CylinderGeometry(.36, .37, .07, 32), new T.MeshPhysicalMaterial({ color: Art.COLORS[p.c], roughness: .45, clearcoat: .4 }), 0, .61, 0); pad.castShadow = pad.receiveShadow = true; const seatG = new T.Group(); seatG.add(stool, pad); seatG.traverse(o => o.layers.set(1)); scene.add(seatG);
     const mix = new T.AnimationMixer(body), f = { g, body, traje: Looks.str(look), show: UD.show, free: UD.dispose, seen: true, bone, mix, seatG, id: p.id, c: p.c, act: {}, cur: {}, yaw: 0, yawT: 0, look: 0, tilt: 0, vel: 0, alive: true, shock: 0, slide: 0 };
     const cuffs = itemMesh('esposas'); cuffs.scale.setScalar(1.5); cuffs.visible = false; scene.add(cuffs); f.cuffs = cuffs;
     const mug = mugMesh(); scene.add(mug); f.mug = mug;
     f.play = (name, o = {}) => { for (const layer of o.layer ? [o.layer] : ['lo', 'up']) { const key = name + layer, c = f.act[key] || (f.act[key] = mix.clipAction(kit.clips[name][layer])), old = f.cur[layer]; if (old === c && !o.once) continue; c.reset(); c.setLoop(o.once ? T.LoopOnce : T.LoopRepeat, Infinity); c.clampWhenFinished = true; c.timeScale = o.speed || 1; if (o.at) c.time = o.at; c.setEffectiveWeight(1).play(); if (old && old !== c) c.crossFadeFrom(old, o.fade ?? .22, false); f.cur[layer] = c; } };
     f.sit = (fade = .3, at) => f.play('Sit_Chair_Idle', { fade, at }); f.gesture = (n, sp = 1, layer = 'up') => { if (!f.alive || f.up) return; const id = f.gid = Math.random(); f.play(n, { layer, once: true, speed: sp, fade: .16 }); after(kit.clips[n].d / sp - .18, () => { if (f.gid === id && f.alive && !f.up) f.play('Sit_Chair_Idle', { layer, fade: .28 }); }); };
+    if (!isTv) UD.extras.forEach(e => e.traverse(o => { o.castShadow = false; }));
     f.sit(0, Math.random() * 3); mix.update(.01);
     const tag = document.createElement('div'); tag.className = 'tag'; tags.append(tag); f.tag = tag; return f;
   }
   function killFig(f) { [f.g, f.seatG, f.cuffs, f.mug].forEach(o => o.removeFromParent()); f.tag.remove(); f.mix.stopAllAction(); f.free(); figs.delete(f.id); }
 
   // ---------- objetos sobre la mesa ----------
-  const MAXI = 96, piles = {}; for (const k in kit.items) piles[k] = kit.items[k].map(p => { const m = new T.InstancedMesh(p.g, p.m, MAXI); m.count = 0; m.castShadow = m.receiveShadow = true; m.frustumCulled = false; scene.add(m); return m; });
+  const MAXI = 96, piles = {}; for (const k in kit.items) piles[k] = kit.items[k].map(p => { const m = new T.InstancedMesh(p.g, p.m, MAXI); m.count = 0; m.castShadow = isTv; m.receiveShadow = true; m.layers.set(1); m.frustumCulled = false; scene.add(m); return m; });
   const born = new Map(); let layT = 0; // cuándo cae cada objeto sobre la mesa
   const slots = new Map(), Mx = new T.Matrix4(), Qx = new T.Quaternion(), Ex = new T.Euler();
   const slotPos = (f, i) => { const side = V(-f.pos.z, 0, f.pos.x).normalize(), out = f.pos.clone().normalize(), row = i / 3 | 0, r = tableR - .26 - row * .34; return out.multiplyScalar(r).addScaledVector(side, (i % 3 - 1) * (row ? .33 : .36) + (f.isMe ? 0 : .02)); };
@@ -137,7 +140,7 @@ export async function createScene(canvas, tags, flashEl, isTv) {
       f.pos = seat(i - Math.max(0, mine)); f.g.position.set(f.pos.x, FLOOR, f.pos.z); f.seatG.position.copy(f.g.position); f.face = Math.atan2(-f.pos.x, -f.pos.z); f.seatG.rotation.y = f.face;
       f.isMe = !tv && id === me; f.cuffed = s.cuff; if (s.hp <= 0 && f.alive && !(act && act.to === id)) fall(f, true); f.hp = s.hp;
       f.mug.position.copy(f.pos).normalize().multiplyScalar(tableR - .3).add(V(-f.pos.z, 0, f.pos.x).normalize().multiplyScalar(-.62)); if (N > 9) f.mug.position.setLength(tableR - .75);
-      const b = document.createElement('b'); b.textContent = p.name; f.tag.replaceChildren(b);
+      const b = document.createElement('b'); b.textContent = p.name; f.tag.replaceChildren(b); f.tw = 0;
       if (v.g.cards) { const s = document.createElement('span'), c = v.g.cards.cnt[id]; s.textContent = c + (c === 1 ? ' carta' : ' cartas'); f.tag.append(s); }
       else if (lob) { if (p.score || p.sips) { const s = document.createElement('span'); s.textContent = `${p.score} pts, ${p.sips} tragos`; f.tag.append(s); } }
       else if (tv) f.tag.insertAdjacentHTML('beforeend', '<span>' + Array.from({ length: v.g.max }, (_, k) => Art.shot(k < s.hp)).join('') + '</span>');
@@ -263,14 +266,16 @@ export async function createScene(canvas, tags, flashEl, isTv) {
   }
 
   // ---------- cuadro ----------
-  let odd = false; const a_x = A => A.a.pos.x < 0 ? -1 : 1;
-  const tq = new T.Quaternion(), helper = new T.Object3D(), gp = V(), tmp = V(); let ft = 0, fn = 0, skip = 0;
+  const a_x = A => A.a.pos.x < 0 ? -1 : 1;
+  let calmT = 1.5, cad = 0; const tq = new T.Quaternion(), helper = new T.Object3D(), gp = V(), tmp = V(); let ft = 0, fn = 0, skip = 0;
   function frame(now) {
     if (!run) return; raf = requestAnimationFrame(frame); let real = Math.min(.3, (now - last) / 1000); const busy = act || bits.length || heroes.length || rack.length || tv || (view && view.g.turn === me);
-    if (real < (busy ? .012 : .028)) return; last = now; if (view) tick(real, busy, true);
+    if (real < (busy && Q > 1 ? .012 : .028)) return; last = now; if (view) tick(real, busy, true);
   }
   function tick(real, busy, draw) {
-    if (!pref.fix && !document.hidden) { ft += real; if (++fn >= 50) { const m = ft / fn; ft = fn = 0; if (busy && m > .036 && Q > 0 && ++skip >= 2) { skip = 0; Q--; setQ(); } else if (m <= .036) skip = 0; } }
+    if (!pref.fix && !document.hidden && busy && clock > calmT && real < .28) { // baja la calidad enseguida si va lento, y la recuerda
+      ft += real; if (++fn >= 20) { const m = ft / fn; ft = fn = 0; const d = m > .055 ? 2 : m > (Q > 1 ? .03 : .042) ? (++skip >= 2 ? 1 : 0) : (skip = 0); if (d && Q > 0) { Q = Math.max(0, Q - d); skip = 0; calmT = clock + 1.5; setQ(); try { localStorage.setItem('ur-q', Q); } catch (e) {} } }
+    }
     slow = Math.max(0, slow - real); const dt = real * (slow > 0 ? .28 : 1); clock += dt;
     timers = timers.filter(x => clock < x.t || (x.f(), false));
     const g = view.g; mood += (moodT - mood) * damp(3, dt);
@@ -324,23 +329,25 @@ export async function createScene(canvas, tags, flashEl, isTv) {
     });
     shake = Math.max(0, shake - dt * 1.9); hurt = Math.max(0, hurt - dt * .95); direct(dt);
     if (!draw || !canvas.width || !canvas.clientHeight) return; cam.updateMatrixWorld();
-    odd = !odd; R.shadowMap.autoUpdate = Q > 2 || odd; // en celulares, sombra y reflejo se turnan los cuadros
-    if (Q >= 2) { if (Q > 2 || !odd) reflect(); rU.kR.value = 1; } else rU.kR.value = 0;
-    if (Q >= 2) { const u = grade.uniforms; u.t.value = clock % 10; u.hurt.value = hurt; u.ca.value = Math.max(boom, hurt * .7); u.mood.value = mood; comp.render(dt); } else R.render(scene, cam);
+    cad++; const every = [6, 3, 2, 1][Q]; R.shadowMap.autoUpdate = cad % every === 0 || !lamp.shadow.map; // sombras y reflejo no hacen falta en cada cuadro
+    if (Q >= 2) { if (Q > 2 || cad % 2 === 1) reflect(); rU.kR.value = 1; } else rU.kR.value = 0;
+    const u = grade.uniforms; u.t.value = clock % 10; u.hurt.value = hurt; u.ca.value = Math.max(boom, hurt * .7); u.mood.value = mood; bloom.enabled = Q >= 2; comp.render(dt); // siempre por el mismo camino: cambiar de calidad no recompila nada
     const W = canvas.clientWidth, H = canvas.clientHeight;
     const laid = [];
-    for (const f of figs.values()) { if (f.tag.hidden) continue; tmp.copy(headOf(f)).add(V(0, f.alive ? .8 : .45, 0)).project(cam); const gone = tmp.z >= 1 || Math.abs(tmp.x) > (tv ? .97 : N > 7 ? .96 : 1.12) || (tv && (act || heroes.length || winAt >= 0 || g.phase === 'load')) || (tv && tmp.y < -.75), half = f.tag.offsetWidth / 2 + 2; f.tag.style.visibility = gone ? 'hidden' : ''; if (gone) continue; const x = clamp((tmp.x + 1) / 2 * W, half, W - half), th = f.tag.offsetHeight; let y = Math.max(tv ? 60 + th : 20, (1 - tmp.y) / 2 * H); for (const l of laid) if (Math.abs(l.x - x) < l.w + half - 2 && Math.abs(l.y - y) < th) y = l.y + th + 2; laid.push({ x, y, w: half }); f.tag.style.transform = `translate(${x.toFixed(1)}px,${y.toFixed(1)}px) translate(-50%,-100%)`; }
+    for (const f of figs.values()) { if (f.tag.hidden) continue; tmp.copy(headOf(f)).add(V(0, f.alive ? .8 : .45, 0)).project(cam); const gone = tmp.z >= 1 || Math.abs(tmp.x) > (tv ? .97 : N > 7 ? .96 : 1.12) || (tv && (act || heroes.length || winAt >= 0 || g.phase === 'load')) || (tv && tmp.y < -.75), half = (f.tw || (f.th = f.tag.offsetHeight, f.tw = f.tag.offsetWidth)) / 2 + 2; f.tag.style.visibility = gone ? 'hidden' : ''; if (gone) continue; const x = clamp((tmp.x + 1) / 2 * W, half, W - half), th = f.th; let y = Math.max(tv ? 60 + th : 20, (1 - tmp.y) / 2 * H); for (const l of laid) if (Math.abs(l.x - x) < l.w + half - 2 && Math.abs(l.y - y) < th) y = l.y + th + 2; laid.push({ x, y, w: half }); f.tag.style.transform = `translate(${x.toFixed(1)}px,${y.toFixed(1)}px) translate(-50%,-100%)`; }
   }
-  function setQ() { const s = Q > 2 ? 2048 : 1024; if (lamp.shadow.mapSize.x !== s) { lamp.shadow.mapSize.setScalar(s); if (lamp.shadow.map) { lamp.shadow.map.dispose(); lamp.shadow.map = null; } } lamp.castShadow = Q > 0; beamG.visible = Q > 0; resize(); }
+  function setQ() { const s = [512, 768, 1024, 2048][Q]; if (Q > 2) rcam.layers.enable(1); else rcam.layers.disable(1); if (lamp.shadow.mapSize.x !== s) { lamp.shadow.mapSize.setScalar(s); if (lamp.shadow.map) { lamp.shadow.map.dispose(); lamp.shadow.map = null; } } beamG.visible = Q > 0; resize(); }
   function resize() {
     const w = canvas.clientWidth, h = canvas.clientHeight; if (!w || !h) return; const budget = [3.2e5, 5e5, 9e5, 2.3e6][Q], pr = Math.min(devicePixelRatio || 1, Math.sqrt(budget / (w * h)), isTv ? 560 / h : 1.15); // píxel grueso a propósito: más sucio y más liviano
     R.setPixelRatio(pr); R.setSize(w, h, false); comp.setPixelRatio(pr); comp.setSize(w, h); const k = Q > 2 ? .6 : .45; rrt.setSize(w * pr * k | 0, h * pr * k | 0); dust.material.uniforms.z.value = h * pr; cam.aspect = w / h; cam.updateProjectionMatrix();
   }
   new ResizeObserver(resize).observe(canvas); setQ();
-  { // compila los materiales ahora, para que la primera partida no arranque trabada
-    const tmpG = new T.Group(); tmpG.add(actor(0), actor(2), hat('#e0a83a', 0), hat('#e0a83a', 2), shellMesh(true), ...Object.keys(kit.items).map(itemMesh)); scene.add(tmpG); buildTable(1.8);
-    cam.position.set(0, 3, 6); cam.lookAt(0, 0, 0); cam.updateMatrixWorld(); if (Q >= 2) R.setRenderTarget(rtC); // mismo destino que en juego: si no, compila otras variantes
-    try { await R.compileAsync(scene, cam); R.render(scene, cam); } catch (e) {} R.setRenderTarget(null); tmpG.removeFromParent();
+  { // sube texturas y compila todo ahora, por partes: así nada se traba la primera vez que aparece
+    const nap = () => new Promise(r => setTimeout(r)); for (const k in kit.t) { R.initTexture(kit.t[k]); await nap(); }
+    const tmpG = new T.Group(); tmpG.add(actor(0), actor(2), hat('#e0a83a', 0), hat('#e0a83a', 2), shells[0].clone(true), shells[1].clone(true), cMesh('r', '7'), cMesh('x', 'x')); await nap(); for (const k in kit.items) { tmpG.add(itemMesh(k)); }
+    tmpG.add(new T.Sprite(new T.SpriteMaterial({ map: soft, transparent: true, depthWrite: false, opacity: .3 })), new T.Mesh(bitG, sparkM), ...confM.map(m => new T.Mesh(bitG, m))); star.visible = true; cG.visible = true; scene.add(tmpG); buildTable(1.8);
+    cam.position.set(0, 3, 6); cam.lookAt(0, 0, 0); cam.updateMatrixWorld(); R.setRenderTarget(rtC);
+    try { await R.compileAsync(scene, cam); await nap(); R.render(scene, cam); R.setRenderTarget(null); await nap(); comp.render(0); } catch (e) {} R.setRenderTarget(null); star.visible = false; cG.visible = false; tmpG.removeFromParent(); cut = true; R.shadowMap.needsUpdate = true; // la sombra guardada es la del calentamiento: hay que rehacerla
   }
   return {
     update, event, step(s, draw) { for (let i = 0; i < Math.round(s * 30); i++) tick(1 / 30, true, false); if (draw) tick(.001, true, true); }, get q() { return Q; }, get clock() { return clock; }, debug: { scene, cam, figs, R, gun },

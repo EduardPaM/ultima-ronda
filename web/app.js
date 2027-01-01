@@ -96,7 +96,7 @@ function face(a, view = 'busto', size = 48) { // retrato ya hecho, o null mientr
 }
 async function faceGo() {
   if (faceOn) return; faceOn = true; let t = performance.now();
-  try { const w = await ward(); while (faceQ.length) { const q = faceQ.shift(); if (!faces.has(q.k)) faces.set(q.k, await w.portrait(q.a, q.size, q.view)); if (faces.size > 400) faces.delete(faces.keys().next().value); if (performance.now() - t > 140) { render(); t = performance.now(); } await new Promise(r => setTimeout(r)); } } catch (e) { console.warn('Sin retratos:', e); faceBad = true; faceQ = []; }
+  try { const w = await ward(); while (faceQ.length) { const q = faceQ.shift(); if (!faces.has(q.k)) faces.set(q.k, await w.portrait(q.a, q.size, q.view)); if (faces.size > 400) faces.delete(faces.keys().next().value); if (performance.now() - t > 220) { render(); t = performance.now(); } await new Promise(r => requestAnimationFrame(() => setTimeout(r))); } } catch (e) { console.warn('Sin retratos:', e); faceBad = true; faceQ = []; }
   faceOn = false; render();
 }
 const plain = Art.avatar; Art.avatar = p => { if (Looks.isBase(p) || p.look === Looks.str(Looks.base(p.c))) return plain(p); const u = face(Looks.parse(p.look)); return u ? `<img src="${u}" class="av" alt="" draggable="false">` : plain(p); };
@@ -147,6 +147,7 @@ function take(v) {
   if (!v.game || !v.actor) { ui.cover = null; ui.seen = v.game ? ui.seen : null; }
   if (v.game && ['charadas', 'ruleta', 'cartas'].includes(v.game) && ui.cover && v.actor !== ui.cover) ui.cover = null;
   if (v.game && prev && !prev.game) ui.sheet = null;
+  if (ui.espera2 && !(net && net.pending && net.pending())) { ui.espera2 = 0; document.body.classList.remove('espera'); }
   render(); syncLook(); fresh.forEach(happen);
 }
 
@@ -426,7 +427,12 @@ function makeScene() {
       if (!V || V.game !== 'ruleta') return; if (V.g && V.g.phase === 'load') { const e = V.ev.filter(x => x.t === 'load').pop(); if (e) scene.event(e); } })
     .catch(e => { console.warn('Sin 3D:', e); scene = { update() {}, event() {}, start() { $('stage').hidden = true; }, stop() {} }; if (V) render(); });
 }
+let pressing = 0, later = false; // mientras hay un dedo en la pantalla no se mueve nada: así ningún toque se pierde
+addEventListener('pointerdown', () => { pressing = Date.now(); }, { passive: true, capture: true });
+addEventListener('click', () => { pressing = 0; }, { passive: true, capture: true }); // el toque ya llegó: la respuesta se dibuja en el mismo instante
+for (const e of ['pointerup', 'pointercancel']) addEventListener(e, () => setTimeout(() => { pressing = 0; if (later) { later = false; render(); } }), { passive: true, capture: true });
 function render() {
+  if (pressing) { if (Date.now() - pressing < 450) { if (!later) setTimeout(() => { if (later) { later = false; pressing = 0; render(); } }, 460); later = true; return; } pressing = 0; }
   if (ui.menu) { FX.ready(); const f = shown !== 'm' + ui.menu; shown = 'm' + ui.menu; paint($('app'), DOOR[ui.menu]()); paint($('sheet'), ''); $('stage').hidden = true; document.body.classList.remove('play', 'live'); if (f) FX.enter($('app')); return; }
   if (!V) return paint($('app'), `<div class="fill c"><h2>${connected ? 'Entrando' : 'Buscando la mesa'}</h2></div>`);
   let h, inside = V.me || V.hot, play = false;
@@ -484,7 +490,11 @@ document.addEventListener('click', ev => {
   if (a === 'seen' || a === 'next') ui.peeked = false;
   if (a === 'seen' || a === 'vote' || a === 'team') ui.seen = null;
   if (a === 'room:start' || a === 'room:menu') { ui.sheet = null; ui.seen = null; ui.peeked = false; }
-  send(a, d); if (!LAN || a.startsWith('room:')) render();
+  send(a, d);
+  if (net && !net.dueno && V.g && !a.startsWith('room:')) { // respuesta inmediata: no espera el viaje de ida y vuelta
+    if (a === 'vote') V.g = { ...V.g, my: d.v }; if (a === 'play' && V.g.hand) V.g = { ...V.g, hand: V.g.hand.filter(c => c.i !== d.i) };
+    if (['play', 'draw', 'drink', 'pass', 'shoot', 'use'].includes(a)) { ui.espera2 = Date.now(); document.body.classList.add('espera'); } render();
+  } else if (!LAN || a.startsWith('room:')) render();
 });
 document.addEventListener('submit', ev => {
   ev.preventDefault(); const f = ev.target, i = f.elements.name, name = i.value.trim(); if (!name) return i.focus();
@@ -539,6 +549,7 @@ if (Back.on) {
 // ---------- relojes ----------
 let lastSec = 0, nextTick = 0;
 function tick() {
+  const lag = net && net.pending ? net.pending() : 0; if ((lag > 350) !== !!ui.lag) { ui.lag = lag > 350; document.body.classList.toggle('manda', ui.lag); } if (ui.espera2 && Date.now() - ui.espera2 > 3500) { ui.espera2 = 0; document.body.classList.remove('espera'); }
   for (const e of document.querySelectorAll('[data-until]')) {
     const s = Math.max(0, Math.ceil((e.dataset.until - now()) / 1000)), low = s <= +(e.dataset.low || 0);
     if (e.textContent !== String(s)) { e.textContent = s; if (low && s && (TV || V.hot || e.dataset.tick) && lastSec !== s) Sound.play('tick'); lastSec = s; }
@@ -549,6 +560,7 @@ function tick() {
   midnight();
 }
 setInterval(tick, 60);
+globalThis.UR = { get lag() { return net && net.pending ? net.pending() : 0; }, get q() { return scene && scene.q; } }; // para medir desde la consola
 Art.cardsReady.then(() => { if (V) render(); });
 if (!/[?&]sin3d/.test(location.search)) import('./scene.js').then(m => m.preload()).catch(() => {}); // descarga mientras escriben su nombre
 

@@ -2,10 +2,10 @@
 (function () {
   const calm = matchMedia('(prefers-reduced-motion: reduce)').matches, $ = id => document.getElementById(id);
   let cv, x, W, H, dpr, bits = [], run = false, last = 0;
-  function size() { cv = $('fx'); dpr = Math.min(2, devicePixelRatio || 1); W = innerWidth; H = innerHeight; cv.width = W * dpr; cv.height = H * dpr; x = cv.getContext('2d'); }
+  function size() { cv = $('fx'); dpr = 1; W = innerWidth; H = innerHeight; cv.width = W * dpr; cv.height = H * dpr; x = cv.getContext('2d'); }
   addEventListener('resize', () => cv && size());
   const SH = [0, 1].map(k => { const i = new Image(); i.src = `icons/s_${k}.png`; return i; });
-  function go() { if (!cv) size(); if (!run) { run = true; last = performance.now(); requestAnimationFrame(frame); } }
+  function go() { if (!cv) size(); if (!run) { cv.style.display = 'block'; run = true; last = performance.now(); requestAnimationFrame(frame); } }
   function frame(t) {
     const dt = Math.min(.04, (t - last) / 1000); last = t; x.setTransform(dpr, 0, 0, dpr, 0, 0); x.clearRect(0, 0, W, H);
     bits = bits.filter(b => (b.l -= dt) > 0 && b.y < H + 60);
@@ -15,7 +15,7 @@
       else { x.fillStyle = b.c; x.globalCompositeOperation = 'lighter'; const q = Math.max(1, Math.round(b.s * 1.6 * Math.min(1, b.l * 3))); x.fillRect(-q, -q, q * 2, q * 2); }
       x.restore();
     }
-    if (bits.length) requestAnimationFrame(frame); else { run = false; x.clearRect(0, 0, W, H); }
+    if (bits.length) requestAnimationFrame(frame); else { run = false; x.clearRect(0, 0, W, H); cv.style.display = 'none'; }
   }
   const put = o => { bits.push({ a: Math.random() * 6, va: (Math.random() - .5) * 8, f: Math.random() * 6, vf: 5 + Math.random() * 9, g: 1100, d: .7, l: 4, ...o }); if (bits.length > 420) bits.shift(); };
   function caps(n, from) { if (calm) return; go(); const C = Art.COLORS; for (let i = 0; i < n; i++) { const s = 11 + Math.random() * 13, c = C[0], live = Math.random() < .5 ? 1 : 0; if (from) { const a = -Math.PI / 2 + (Math.random() - .5) * 2.4, v = 500 + Math.random() * 900; put({ k: 'cap', live, c, s, x: from.x, y: from.y, vx: Math.cos(a) * v, vy: Math.sin(a) * v }); } else { const left = i % 2; put({ k: 'cap', live, c, s, x: left ? -10 : W + 10, y: H * (.55 + Math.random() * .3), vx: (left ? 1 : -1) * (250 + Math.random() * W * .9), vy: -600 - Math.random() * 700 }); } } }
@@ -67,7 +67,7 @@
   }
   // chispas que consumen la mecha
   let fuseT = 0;
-  function fuse() { const f = document.querySelector('[data-fuse]'); if (f && !calm) { const r = f.getBoundingClientRect(), n = performance.now(); if (n - fuseT > 26 && r.width) { fuseT = n; burst(r.left + r.width * .76, r.top + r.height * .13, 2, '#ffb347', 170); } requestAnimationFrame(fuse); } else setTimeout(fuse, 250); }
+  function fuse() { const f = document.querySelector('[data-fuse]'); if (f && !calm) { const r = f.getBoundingClientRect(), n = performance.now(); if (n - fuseT > 45 && r.width) { fuseT = n; burst(r.left + r.width * .76, r.top + r.height * .13, 2, '#ffb347', 170); } requestAnimationFrame(fuse); } else setTimeout(fuse, 250); }
   setTimeout(fuse, 500);
   globalThis.FX = { shout, boot, ready, loader, loaded, event, enter, caps, burst, toss, shake: shakeIt };
 })();
