@@ -1,0 +1,21 @@
+ÚLTIMA RONDA - Créditos
+
+Dominio público (CC0): se pueden usar, cambiar y compartir sin permiso. Aun así, gracias.
+
+Personajes y animaciones   Kay Lousberg (kaylousberg.com): KayKit Adventurers 1.0 y KayKit Skeletons 1.0
+Modelos, texturas y HDRI   Poly Haven (polyhaven.com): warm_bar, wine_bottles_01, hanging_industrial_lamp,
+                           wooden_stool_01, wine_barrel_01, magnifying_glass_01, cigarette_pack,
+                           rusted_hacksaw, crowbar_01, wood_table_001, old_wood_floor, dark_wood
+Escopeta (sonido)          Free Firearm Sound Library, Ben Jaszczak y equipo (Mossberg 190), espejo de buddingmonkey
+Golpes, vidrio, campana,   Kenney (kenney.nl): Impact Sounds, RPG Audio, Sci-fi Sounds, Music Jingles
+  jingle de saxo
+Otros efectos              Wyzowl sfx-kit, Soundza, plinkfx (Maximilian Feix), media-engine-library-foley,
+                           Warfork y los paquetes CC0 reunidos por lavender.pet (cañones, caídas, sierra, metal)
+La escopeta, los cartuchos, los gorros, la lata, los caballitos, las esposas, el teléfono, el inversor,
+la señal y la bomba están modelados en código. Los iconos de icons/ son fotos pixeladas de estos mismos modelos.
+
+Con licencia
+three.js                   MIT, lib/three.LICENSE.txt
+qrcode-generator           MIT, Kazuhiko Arase
+Jersey 15, VT323,          SIL Open Font License 1.1
+Rubik Dirt y Shrikhand     SIL Open Font License 1.1

@@ -1,0 +1,11 @@
+// Arma la versión web instalable en docs/ para GitHub Pages: node paginas.mjs
+import fs from 'node:fs'; import path from 'node:path'; import { createHash } from 'node:crypto'; import { fileURLToPath } from 'node:url';
+const R = path.dirname(fileURLToPath(import.meta.url)), W = path.join(R, 'web'), O = path.join(R, 'docs');
+fs.rmSync(O, { recursive: true, force: true }); fs.cpSync(W, O, { recursive: true }); fs.cpSync(path.join(R, 'app'), O, { recursive: true });
+let h = fs.readFileSync(path.join(O, 'index.html'), 'utf8');
+h = h.replace('data-net="local"', 'data-net="web"').replace(/<meta name="claude:search"[^>]*>\n?/, '<meta name="description" content="Juego de fiesta para beber en grupo: cartas, ruleta con escopeta, charadas, impostor y más. Cada quien con su teléfono, sin cuenta.">\n')
+  .replace('<link rel="stylesheet"', '<link rel="manifest" href="manifest.webmanifest">\n<link rel="icon" href="icono-192.png">\n<link rel="apple-touch-icon" href="icono-180.png">\n<meta name="apple-mobile-web-app-capable" content="yes">\n<meta name="mobile-web-app-capable" content="yes">\n<meta name="apple-mobile-web-app-title" content="Última Ronda">\n<meta name="apple-mobile-web-app-status-bar-style" content="black">\n<meta property="og:title" content="Última Ronda">\n<meta property="og:description" content="Entra a la mesa. No hace falta cuenta.">\n<link rel="stylesheet"');
+fs.writeFileSync(path.join(O, 'index.html'), h); fs.writeFileSync(path.join(O, '.nojekyll'), '');
+const files = [], sum = createHash('sha256'); (function walk(d) { for (const f of fs.readdirSync(d).sort()) { const p = path.join(d, f); if (fs.statSync(p).isDirectory()) walk(p); else if (!['sw.js', '.nojekyll'].includes(f)) { files.push(path.relative(O, p).split(path.sep).join('/')); sum.update(fs.readFileSync(p)); } } })(O);
+const v = sum.digest('hex').slice(0, 10), sw = path.join(O, 'sw.js'); fs.writeFileSync(sw, fs.readFileSync(sw, 'utf8').replace('__VERSION__', v).replace('__FILES__', JSON.stringify(['./', ...files.filter(f => f !== 'index.html')])));
+console.log('docs/', files.length, 'archivos, versión', v, (files.reduce((a, f) => a + fs.statSync(path.join(O, f)).size, 0) / 1e6).toFixed(1) + ' MB');

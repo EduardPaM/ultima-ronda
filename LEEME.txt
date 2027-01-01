@@ -1,0 +1,50 @@
+ÚLTIMA RONDA
+Juego de fiesta en red local para 2 a 16 personas (lo mejor: 5 a 12).
+
+CÓMO EMPEZAR
+1. Una computadora hace de mesa. Conéctala al wifi de la casa.
+2. Abre el archivo de tu sistema:
+   Windows:            UltimaRonda-Windows.exe
+                       Si sale "Windows protegió su PC": Más información > Ejecutar de todas formas.
+                       Si el firewall pregunta: permite el acceso en redes PRIVADAS. Sin esto los celulares no entran.
+   Mac con chip M:     UltimaRonda-Mac-M     (Intel: UltimaRonda-Mac-Intel)
+                       Si Mac lo bloquea: Ajustes > Privacidad y seguridad > Abrir de todas formas.
+   Linux:              ./UltimaRonda-Linux
+3. Se abre la pantalla de la mesa con un QR. Ponla en la tele si puedes.
+4. Cada quien escanea el QR con su celular, en el mismo wifi. No se instala nada.
+5. El primer celular que entra es el anfitrión y elige los juegos. También se puede desde la mesa.
+
+SI UN CELULAR NO ENTRA
+- Revisa que esté en el mismo wifi, no en datos ni en la red de invitados.
+- Escribe la dirección completa, con http:// adelante.
+- En la mesa, toca "Probar otra dirección".
+- En Windows, revisa que la red esté marcada como Privada.
+- Último recurso: activa el hotspot de un celular y conecta ahí la computadora y a todos.
+
+DOS MANERAS DE JUGAR (se elige en la primera pantalla)
+- Cada quien con su teléfono: todos en el mismo wifi, como dice arriba.
+- Un solo teléfono: se pasa de mano en mano. Sirve para los siete juegos.
+
+ÚLTIMA CARTA
+Descarte por color o número, con cartas nuevas: Brindis, Te lo mando, Veneno, Gatillo, Cambiazo y Compadre.
+Las reglas de cada una están en el botón Manual. También hay manual con los objetos de la ruleta.
+
+JUGADORES Y PALABRAS
+- El anfitrión puede expulsar desde la lista del menú o desde Sala. Quien sale puede volver a pedir entrada en 2 minutos.
+- En Charadas puedes agregar de 5 a 15 palabras tuyas, mezclarlas con los temas o jugar solo con ellas. Nadie más las ve.
+
+DURANTE LA NOCHE
+- Que la computadora no se duerma y que la ventana negra quede abierta.
+- Suban el tiempo de apagado de pantalla de sus celulares. Si se apaga, al volver se reconecta solo.
+- A las doce, la mesa y los celulares hacen la cuenta final y las doce uvas.
+  Para probarlo antes: http://localhost:8080/#medianoche
+- Si la ruleta va lenta en un celular, en Sala pon Gráficos en Bajo. En Auto se ajusta sola.
+- Si un equipo es muy viejo o la cantina no abre, agrega ?sin3d a la dirección: se juega igual, sin la escena.
+- Con el sonido en la mesa basta: cada celular puede apagar el suyo con "Sonido sí".
+- En Sala se elige cantidad de tragos (normal o suave) y cada quien marca si bebe con o sin alcohol.
+
+CAMBIAR PALABRAS Y PREGUNTAS
+Están en web/content.js. Después de editar: go build .   (hace falta Go, de go.dev)
+
+Solo para mayores de edad. Nadie está obligado a beber. Quien bebe no maneja.
+Autores de modelos, sonidos y texturas: ver CREDITOS.txt

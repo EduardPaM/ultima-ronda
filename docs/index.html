@@ -1,0 +1,39 @@
+<!DOCTYPE html>
+<html lang="es" data-net="web">
+<head>
+<meta charset="utf-8">
+<title>Última Ronda</title>
+<meta name="description" content="Juego de fiesta para beber en grupo: cartas, ruleta con escopeta, charadas, impostor y más. Cada quien con su teléfono, sin cuenta.">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#0a0b08">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icono-192.png">
+<link rel="apple-touch-icon" href="icono-180.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Última Ronda">
+<meta name="apple-mobile-web-app-status-bar-style" content="black">
+<meta property="og:title" content="Última Ronda">
+<meta property="og:description" content="Entra a la mesa. No hace falta cuenta.">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div id="stage" hidden><canvas id="gl"></canvas><div id="tags"></div><div id="flash"></div><div id="wait" class="gate"></div></div>
+<main id="app"></main>
+<div id="boot" class="gate"></div>
+<div id="sheet"></div>
+<div id="drink"></div>
+<canvas id="fx" aria-hidden="true"></canvas>
+<div id="toasts" aria-live="polite"></div>
+<div id="midnight" hidden></div>
+<script src="content.js"></script>
+<script src="engine.js"></script>
+<script src="art.js"></script>
+<script src="sound.js"></script>
+<script src="manual.js"></script>
+<script src="lib/qrcode.js"></script>
+<script src="fx.js"></script>
+<script>FX.boot()</script>
+<script type="module" src="app.js"></script>
+</body>
+</html>
